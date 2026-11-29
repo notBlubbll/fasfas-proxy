@@ -35,7 +35,7 @@ on a different model instead of killing the turn.
 | `hy4-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `glm-5.3-flash` | 200,000 | 65,536 | not tested | yes | 40 | 10,485,760 |
 | `glm-5.3` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `glm-5.2` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `glm-5.2` | 1,048,576 | 65,536 | via captioning | yes | 20 | 10,485,760 |
 | `mimo-v2.6-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `deepseek-v4.1-flash-1017` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `qwen-3.8-27b-uncensored` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
@@ -53,8 +53,11 @@ on a different model instead of killing the turn.
   Image input is not verified for them, so the example config declares text
   input; a model listed in `FASFAS_PROXY_VISION_TARGETS` gets its images
   captioned by the vision model instead.
-- `glm-5.2` is known text only: an image request gets `404 No endpoints found
-  that support image input` from the gateway. Its real context is 1,048,576
+- `glm-5.2` sees images through the proxy: OpenCode sends the image parts (the
+  config declares `input: ["text", "image"]`), and the proxy replaces each one
+  with a caption from the vision model before the request goes upstream
+  (`FASFAS_PROXY_VISION_TARGETS=glm-5.2`). Without that, an image request gets
+  `404 No endpoints found that support image input` from the gateway. Its real context is 1,048,576
   tokens: a 947,986-token prompt was accepted, and 1,048,577 was rejected with
   that maximum. `/v1/models` under-reports it as 200,000, so the config uses the
   measured value.
