@@ -1,15 +1,18 @@
-# Deploys this checkout into the OpenCode plugin folders and reloads the proxy in
+# Deploys this checkout into the OpenCode plugin folder and reloads the proxy in
 # place, with no service restart.
 #
 #   powershell -File scripts\deploy.ps1
 #
 # 1. refuses to copy anything if index.js or the panel does not parse
-# 2. copies the proxy and the panel next to the other plugins
+# 2. copies both parts into ONE plugin dir (fasfas-proxy): the proxy and the
+#    GUI bundle live side by side, like prism after its split-layout merge
 # 3. asks the running proxy to swap in the new code (POST /admin/reload)
 # 4. waits until a different copy answers /status, and reports it
 #
 # A proxy older than the hot-reload endpoint has to be restarted once with
 # `opencode service restart`; after that this script is all that is needed.
+# The desktop app finds gui-experimental.cjs in any plugin dir, so the separate
+# fasfas-usage dir is removed here (a service restart makes it stick).
 param(
   [string]$PluginDir = "$env:USERPROFILE\.config\opencode\plugins",
   [string]$Url = "http://127.0.0.1:17331"
@@ -18,17 +21,18 @@ param(
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 
-foreach ($file in @("$repo\index.js", "$repo\desktop-usage-panel\gui-experimental.cjs")) {
+foreach ($file in @("$repo\index.js", "$repo\gui-experimental.cjs")) {
   node --check $file
   if ($LASTEXITCODE -ne 0) { throw "$file does not parse; nothing was deployed" }
 }
 
 $proxyDir = Join-Path $PluginDir "fasfas-proxy"
-$panelDir = Join-Path $PluginDir "fasfas-usage"
-New-Item -ItemType Directory -Force -Path $proxyDir, $panelDir | Out-Null
+New-Item -ItemType Directory -Force -Path $proxyDir | Out-Null
 Copy-Item "$repo\index.js" (Join-Path $proxyDir "index.js") -Force
-Copy-Item "$repo\desktop-usage-panel\*" $panelDir -Force
-Write-Host "copied proxy and panel"
+Copy-Item "$repo\gui-experimental.cjs" $proxyDir -Force
+# One plugin dir for both parts; the split fasfas-usage dir is obsolete.
+Remove-Item (Join-Path $PluginDir "fasfas-usage") -Recurse -Force -ErrorAction SilentlyContinue
+Write-Host "copied proxy and panel into $proxyDir"
 
 try {
   $before = (Invoke-RestMethod -Uri "$Url/status" -TimeoutSec 5).instance
