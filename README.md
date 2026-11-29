@@ -32,42 +32,31 @@ on a different model instead of killing the turn.
 
 | Model | Context | Output | Image | Tools | Req/min | Tok/min |
 | --- | --- | --- | --- | --- | --- | --- |
-| `deepseek-v4.1-flash` | 1,048,576 | 65,536 | ? native | yes | 50 | 5,000,000 |
-| `kimi-k3.1-pro` | 1,000,000 | 65,536 | ? native | yes | 20 | 2,000,000 |
-| `glm-5.3-flash` | 1,048,576 | 65,536 | ✅ native | yes | 20 | 2,000,000 |
-| `glm-5.2` | 1,048,576 | 65,536 | ❌ text only | yes | 20 | 1,000,000 |
-| `haiku-5.5` | 1,000,000 | 65,536 | ✅ native | yes | 30 | 1,000,000 |
-
-Image generation (`POST /v1/images/generations`), passed through and counted in the
-usage table, with no request or token limits on the gateway:
-
-| Model | Notes |
-| --- | --- |
-| `mai-image-2.6-flash` | faster, lower cost |
-| `mai-image-2.6` | full quality |
+| `hy4-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `glm-5.3-flash` | 200,000 | 65,536 | not tested | yes | 40 | 10,485,760 |
+| `glm-5.3` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `glm-5.2` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `mimo-v2.6-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `deepseek-v4.1-flash-1017` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `qwen-3.8-27b-uncensored` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `qwen-3.8-flash-next-uncensored` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 
 > The limits are **per key**: the gateway's real caps, as shown on each key's
 > dashboard. The account total is the per-key cap × the number of configured
 > keys, so two keys double what `/status` and the panel report. One key shows the
 > original numbers.
 
-- The MAI image models are listed in `opencode.fasfas.json`, but OpenCode's
-  `experimental_image_generate` tool does not offer them (it only lists image
-  models from its own catalog). Call the endpoint directly.
-- All the chat models speak tools, streaming and `reasoning_effort`, and expose the variants
-  `low` / `medium` / `high` / `xhigh` / `max`.
-- **The limits are per model, not shared.** The aggregate ceiling is 140 req/min
-  and 11M tok/min, reached only by running every model at once; saturating one
-  model leaves the others untouched.
-- **Images are passed through untouched.** The other chat models see images natively
-  (verified: haiku and sonnet name all four quadrants of a 64×64 image), so the
-  proxy only captions an image when the upstream actually rejects it.
-- `glm-5.2` is text only: an image request gets `404 No endpoints found that
-  support image input` from the gateway. For code it passed a check: it wrote a
-  `parseDuration` function that passed 11 of 11 test cases in about 2s, and it
-  returned a correct tool call.
-- `deepseek-v4.1-flash` is the largest budget (50 requests/minute per key). Use it for
-  fan-out work instead of the smaller caps.
+- **The limits are per model, not shared.** The aggregate ceiling is 180 req/min
+  and 83.9M tok/min per key, reached only by running every model at once;
+  saturating one model leaves the others untouched.
+- All eight are configured with tools, streaming and a 200,000-token context.
+  Image input is not verified for them, so the example config declares text
+  input; a model listed in `FASFAS_PROXY_VISION_TARGETS` gets its images
+  captioned by the vision model instead.
+- `glm-5.2` is known text only: an image request gets `404 No endpoints found
+  that support image input` from the gateway.
+- `glm-5.3-flash` has the largest request budget (40 requests/minute per key).
+  The rest are 20/minute per key, with the same 10,485,760-token minute cap.
 
 > **Costs** in `/usage` and the panel are estimates using OpenCode's published
 > token rates. They are not what this gateway bills (it currently bills nothing).
@@ -84,12 +73,17 @@ config entry).
 | Model | Context | Output | Image | Req/min | Tok/min | Status | Retired | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `qwen3.8-27b` | 1,000,000 | 65,536 | ✅ native | 20 | 3,000,000 | removed | 2026-11-16 | gone from `/v1/models`; calls return `404` |
-| `sonnet-5.5` | 1,000,000 | 65,536 | ? native | yes | 6 | 1,000,000 | removed | 2026-11-17 | gone from `/v1/models`; calls return `404` |
-| `opus-5.5` (Claude Opus 5.5) | not recorded | not recorded | ? native | yes | 100 | 5,000,000 | archived | 2026-11-19 | not on the gateway list; limits from the dashboard (100 RPM, 5M TPM per key) |
-| gemini-4hy (Gemini 4 Hydrogen) | 1,000,000 | 65,536 | not tested | 20 | 3,000,000 | removed | 2026-11-16 | listed briefly; upstream rejected every call (ZDR policy), then it left `/v1/models` |
+| `sonnet-5.5` | 1,000,000 | 65,536 | ? native | 6 | 1,000,000 | removed | 2026-11-17 | gone from `/v1/models`; calls return `404` |
+| `opus-5.5` (Claude Opus 5.5) | not recorded | not recorded | ? native | 100 | 5,000,000 | archived | 2026-11-19 | not on the gateway list; limits from the dashboard |
+| `gemini-4hy` (Gemini 4 Hydrogen) | 1,000,000 | 65,536 | not tested | 20 | 3,000,000 | removed | 2026-11-16 | listed briefly; upstream rejected every call, then it left `/v1/models` |
+| `deepseek-v4.1-flash` | 1,048,576 | 65,536 | not tested | 50 | 5,000,000 | removed | 2026-11-29 | replaced by `deepseek-v4.1-flash-1017` |
+| `haiku-5.5` | 1,000,000 | 65,536 | ✅ native | 30 | 1,000,000 | removed | 2026-11-29 | gone from `/v1/models` |
+| `kimi-k3.1-pro` | 1,048,576 | 65,536 | not tested | 20 | 2,000,000 | removed | 2026-11-29 | gone from `/v1/models` |
+| `mai-image-2.7-flash` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
+| `mai-image-2.7` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
 
-- In the live OpenCode config a retired model can be kept as `disabled: true`
-  instead of deleting it. `qwen3.8-27b` and `sonnet-5.5` are set that way on the author's machine.
+- Retired models are not in either config and are not offered or limited. Their
+  old config entries are in `git log` if one returns.
 - Requests a retired model already served stay in the usage history with their
   cost (the proxy keeps their price internally), but the panel shows no row for it.
 - To restore one: add its limits to `FASFAS_PROXY_LIMITS` / `FASFAS_PROXY_TOKEN_LIMITS`
@@ -197,13 +191,13 @@ instead of queueing — the same idea as the compaction handoff, applied to
 ordinary traffic.
 
 ```
-FASFAS_PROXY_OVERFLOW="glm-5.3-flash=deepseek-v4.1-flash:20s"
+FASFAS_PROXY_OVERFLOW="glm-5.3-flash=deepseek-v4.1-flash-1017:20s"
 ```
 
 - Off by default: it swaps the model mid-conversation, so it is opt-in.
 - The rule also applies to upstream `429`s: if the required wait exceeds the
   threshold, the request spills immediately instead of sleeping.
-- A spilled response carries `x-fasfas-overflow: glm-5.3-flash->deepseek-v4.1-flash`, and the
+- A spilled response carries `x-fasfas-overflow: glm-5.3-flash->deepseek-v4.1-flash-1017`, and the
   log line is `overflow sonnet-5.5 -> haiku-5.5 (…)`.
 - `/status` reports the rules and a spill count per source model.
 - A request never spills twice, so a fallback cannot chain.
@@ -317,7 +311,7 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | `FASFAS_PROXY_VISION_TARGETS` | `glm-5.2` | models to caption for unconditionally (`*`, `prefix*` allowed); `glm-5.2` is text-only |
 | `FASFAS_PROXY_VISION_MODEL` | `glm-5.3-flash` | captioning model |
 | `FASFAS_PROXY_VISION_PROMPT` | built-in | caption prompt override |
-| `FASFAS_PROXY_OVERFLOW` | (none) | `from=to:wait` spill rules, e.g. `glm-5.3-flash=deepseek-v4.1-flash:20s` |
+| `FASFAS_PROXY_OVERFLOW` | (none) | `from=to:wait` spill rules, e.g. `glm-5.3-flash=deepseek-v4.1-flash-1017:20s` |
 | `FASFAS_PROXY_COMPACTION` | on | `0` disables compaction protection |
 | `FASFAS_PROXY_COMPACTION_MODEL` | `glm-5.3-flash` | fallback for blocked summaries |
 | `FASFAS_PROXY_COMPACTION_MIN_BYTES` | `20000` | prompt size that marks a tool-less request as compaction |

@@ -60,50 +60,55 @@ const UPSTREAM = (() => {
 // `*` is the fallback for models without an explicit entry; 0 = unlimited.
 // A model with no entry and no `*` is unlimited.
 //
-// Defaults measured against the live gateway (dashboard + 429 probes):
-//   glm-5.3-flash       20 req/min
-//   glm-5.2             20 req/min, 1,000,000 tokens/min
-//   haiku-5.5           30 req/min, 1,000,000 tokens/min
-//   deepseek-v4.1-flash 50 req/min, 5,000,000 tokens/min
-//   kimi-k3.1-pro       20 req/min, 2,000,000 tokens/min
-// Per key, as measured on one key. The account total is these caps times the
-// number of configured keys, so a second key doubles what the panel shows.
+// Defaults measured against the live gateway (dashboard + 429 probes), 2026-11-29:
+//   glm-5.3-flash       40 req/min, 10,485,760 tokens/min
+//   hy4-flash           20 req/min, 10,485,760 tokens/min
+//   glm-5.3             20 req/min, 10,485,760 tokens/min
+//   glm-5.2             20 req/min, 10,485,760 tokens/min
+//   mimo-v2.6-flash     20 req/min, 10,485,760 tokens/min
+//   deepseek-v4.1-flash-1017        20 req/min, 10,485,760 tokens/min
+//   qwen-3.8-27b-uncensored         20 req/min, 10,485,760 tokens/min
+//   qwen-3.8-flash-next-uncensored  20 req/min, 10,485,760 tokens/min
+// Per key. The account total is these caps times the number of configured keys.
 const LIMITS_DEFAULT =
-  "glm-5.3-flash=20/60s,glm-5.2=20/60s," +
-  "haiku-5.5=30/60s,deepseek-v4.1-flash=50/60s,kimi-k3.1-pro=20/60s";
+  "hy4-flash=20/60s,glm-5.3-flash=40/60s,glm-5.3=20/60s,glm-5.2=20/60s," +
+  "mimo-v2.6-flash=20/60s,deepseek-v4.1-flash-1017=20/60s," +
+  "qwen-3.8-27b-uncensored=20/60s,qwen-3.8-flash-next-uncensored=20/60s";
 
 // Token-per-minute budget per model, straight from the gateway dashboard.
-// Env format (FASFAS_PROXY_TOKEN_LIMITS): "haiku-5.5=2000000/60s".
+// Env format (FASFAS_PROXY_TOKEN_LIMITS): "hy4-flash=10485760/60s".
 // Unlisted models have no token budget.
 const TOKEN_LIMITS_DEFAULT =
-  "deepseek-v4.1-flash=5000000/60s,glm-5.3-flash=2000000/60s,kimi-k3.1-pro=2000000/60s," +
-  "glm-5.2=1000000/60s,haiku-5.5=1000000/60s";
+  "hy4-flash=10485760/60s,glm-5.3-flash=10485760/60s,glm-5.3=10485760/60s,glm-5.2=10485760/60s," +
+  "mimo-v2.6-flash=10485760/60s,deepseek-v4.1-flash-1017=10485760/60s," +
+  "qwen-3.8-27b-uncensored=10485760/60s,qwen-3.8-flash-next-uncensored=10485760/60s";
 
-// USD per 1M tokens, from the OpenCode Go table (off-peak where a model has
-// peak/off-peak pricing) and the Console table for models Go does not list.
-// Override with FASFAS_PROXY_PRICING="model=in/out/cached,...".
+// USD per 1M tokens, from the OpenCode Go / cline-pass tables. Rates the catalog
+// does not list stay at $0. Override with FASFAS_PROXY_PRICING="model=in/out/cached,...".
 const PRICING_DEFAULT = {
-  "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
-  // OpenCode Go / cline-pass catalog: $2 input, $10 output, $0.20 cached read.
-  "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
+  "hy4-flash": { in: 0, out: 0, cached: 0 }, // free tier in the catalog
   "glm-5.3-flash": { in: 0.15, out: 0.50, cached: 0.03 },
-  "haiku-5.5": { in: 0.10, out: 0.50, cached: 0.01 },
-  // OpenCode Go table. The gateway lists it at $0, like its other models.
+  "glm-5.3": { in: 1.40, out: 4.40, cached: 0.26 },
   "glm-5.2": { in: 1.40, out: 4.40, cached: 0.26 },
-  // Image generation is not billed per token here.
-  "mai-image-2.6-flash": { in: 0, out: 0, cached: 0 },
-  "mai-image-2.6": { in: 0, out: 0, cached: 0 },
+  "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
+  "deepseek-v4.1-flash-1017": { in: 0.15, out: 0.60, cached: 0.003 },
+  "qwen-3.8-27b-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
+  "qwen-3.8-flash-next-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
 };
 
 // Models the gateway no longer lists. Kept only so requests already in the usage
 // log still get a cost; they are not offered, listed or limited. To bring one
 // back, move it into PRICING_DEFAULT and restore its limits above.
-// Archived: not on the gateway list. To restore, add to LIMITS_DEFAULT
-// (opus-5.5=100/60s) and TOKEN_LIMITS_DEFAULT (opus-5.5=5000000/60s), and move
-// its price into PRICING_DEFAULT. Dashboard: 100 requests/min, 5M tokens/min per key.
 const RETIRED_PRICING = {
-  "qwen3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 }, // gone from the gateway (404)
-  "sonnet-5.5": { in: 2.00, out: 10.00, cached: 0.10 }, // gone from the gateway (404)
+  "qwen3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
+  "sonnet-5.5": { in: 2.00, out: 10.00, cached: 0.10 },
+  "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
+  "haiku-5.5": { in: 0.10, out: 0.50, cached: 0.01 },
+  "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
+  "mai-image-2.6-flash": { in: 0, out: 0, cached: 0 },
+  "mai-image-2.6": { in: 0, out: 0, cached: 0 },
+  "mai-image-2.7-flash": { in: 0, out: 0, cached: 0 },
+  "mai-image-2.7": { in: 0, out: 0, cached: 0 },
 };
 
 function parsePricing(src) {
@@ -1995,10 +2000,14 @@ function trimOldImages(body) {
 // Context windows as the gateway reports them (/v1/models max_model_len).
 // Used only to decide when a compaction request is too big to send whole.
 const CONTEXT_WINDOWS = {
-  "haiku-5.5": 1000000,
-  "glm-5.2": 1048576,
-  "glm-5.3-flash": 1048576,
-  "deepseek-v4.1-flash": 1048576,
+  "hy4-flash": 200000,
+  "glm-5.3-flash": 200000,
+  "glm-5.3": 200000,
+  "glm-5.2": 200000,
+  "mimo-v2.6-flash": 200000,
+  "deepseek-v4.1-flash-1017": 200000,
+  "qwen-3.8-27b-uncensored": 200000,
+  "qwen-3.8-flash-next-uncensored": 200000,
 };
 
 // Trim a compaction body so the summary request fits in the model's context.

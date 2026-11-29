@@ -11,7 +11,7 @@
 //
 // Plain DOM, no JSX and no build step: the panel builds its nodes once and
 // updates them in place.
-const { Plugin, Panel, MenuItem, Command, ComposerPill } = require("@opencode/plugin/gui");
+const { Plugin, Panel, MenuItem, Command, ComposerPill, Registry, Contract } = require("@opencode/plugin/gui");
 const { createSignal } = require("solid-js");
 
 // Live retry state from the proxy's /status, read by the composer pill. One
@@ -55,6 +55,12 @@ const MODEL_NAMES = {
   "deepseek-v4.1-flash": "DS 4.1 Flash",
   "glm-5.3-flash": "GLM 5.3 Flash",
   "glm-5.2": "GLM 5.2",
+  "glm-5.3": "GLM 5.3",
+  "hy4-flash": "Hy4 Flash",
+  "mimo-v2.6-flash": "MiMo V2.6 Flash",
+  "deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash 1017",
+  "qwen-3.8-27b-uncensored": "Qwen 3.8 27B Uncensored",
+  "qwen-3.8-flash-next-uncensored": "Qwen 3.8 Flash Next Uncensored",
   "kimi-k3.1-pro": "Kimi K3.1 Pro",
   "mai-image-2.7-flash": "MAI Image 2.7 Flash",
   "mai-image-2.7": "MAI Image 2.7",
@@ -209,7 +215,6 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   let keyView = "all";
   const keyFilterBox = document.createElement("span");
   keyFilterBox.style.cssText = "display:inline-flex;gap:4px;margin-left:6px;padding-left:8px;border-left:" + BORDER;
-  head.appendChild(keyFilterBox);
   const keySelect = document.createElement("select");
   keySelect.setAttribute("aria-label", "Usage for key");
   keySelect.style.cssText = [
@@ -220,6 +225,12 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   keyFilterBox.appendChild(keySelect);
   let keyOptionsSig = "";
   function renderKeyFilter() {
+    if (keys.length < 2) {
+      keyView = "all";
+      keyFilterBox.remove();
+      return;
+    }
+    if (!keyFilterBox.parentNode) head.insertBefore(keyFilterBox, refreshBtn);
     const ids = ["all", ...keys.map((k) => String(k.index))];
     if (!ids.includes(keyView)) keyView = "all";
     const sig = ids.join(",");
@@ -1050,9 +1061,8 @@ module.exports = {
       // plus the proxy's retry state when it is re-sending a request.
       const tickTimer = setInterval(() => setTick((n) => n + 1), 1000);
 
-      ctx.add(ComposerPill, {
-        id: "working",
-        order: 5,
+      const timer = {
+        id: "fasfas",
         show: (input) => {
           tick();
           const seconds = elapsedSeconds(input.session);
@@ -1066,8 +1076,17 @@ module.exports = {
             tone: e ? "warning" : undefined,
             title: e
               ? `${e.model || "request"} returned ${e.status}; the proxy is retrying`
-              : "Session is running",
+              : "Fasfas is working",
           };
+        },
+      };
+      ctx.add(Registry.define("prism-usage.working-providers"), timer);
+      const shared = ctx.use(Contract.define("prism-usage.working"));
+      ctx.add(ComposerPill, () => shared().status === "active" ? undefined : {
+        id: "working", order: 5,
+        show(input) {
+          const session = input.session;
+          if (session.server.data.session.get(session.id)?.model?.providerID === timer.id) return timer.show(input);
         },
       });
 

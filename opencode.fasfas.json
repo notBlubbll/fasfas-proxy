@@ -12,18 +12,20 @@
                 "chunkTimeout": 600000
             },
             "models": {
-                "deepseek-v4.1-flash": {
-                    "name": "DeepSeek V4.1 Flash",
+                "hy4-flash": {
+                    "name": "Hy4 Flash",
                     "cost": {
-                        "input": 0.15,
-                        "output": 0.6,
-                        "cache_read": 0.003
+                        "input": 0,
+                        "output": 0,
+                        "cache": {
+                            "read": 0,
+                            "write": 0
+                        }
                     },
                     "capabilities": {
                         "tools": true,
                         "input": [
-                            "text",
-                            "image"
+                            "text"
                         ],
                         "output": [
                             "text"
@@ -32,40 +34,8 @@
                     "compatibility": {
                         "reasoningField": "reasoning"
                     },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ],
                     "limit": {
-                        "context": 1048576,
+                        "context": 200000,
                         "output": 65536
                     }
                 },
@@ -74,13 +44,15 @@
                     "cost": {
                         "input": 0.15,
                         "output": 0.5,
-                        "cache_read": 0.03
+                        "cache": {
+                            "read": 0.03,
+                            "write": 0
+                        }
                     },
                     "capabilities": {
                         "tools": true,
                         "input": [
-                            "text",
-                            "image"
+                            "text"
                         ],
                         "output": [
                             "text"
@@ -89,40 +61,35 @@
                     "compatibility": {
                         "reasoningField": "reasoning"
                     },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ],
                     "limit": {
-                        "context": 1048576,
+                        "context": 200000,
+                        "output": 65536
+                    }
+                },
+                "glm-5.3": {
+                    "name": "GLM 5.3",
+                    "cost": {
+                        "input": 1.4,
+                        "output": 4.4,
+                        "cache": {
+                            "read": 0.26,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning"
+                    },
+                    "limit": {
+                        "context": 200000,
                         "output": 65536
                     }
                 },
@@ -131,174 +98,15 @@
                     "cost": {
                         "input": 1.4,
                         "output": 4.4,
-                        "cache_read": 0.26
-                    },
-                    "capabilities": {
-                        "tools": true,
-                        "input": [
-                            "text",
-                            "image"
-                        ],
-                        "output": [
-                            "text"
-                        ]
-                    },
-                    "compatibility": {
-                        "reasoningField": "reasoning"
-                    },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ],
-                    "limit": {
-                        "context": 1048576,
-                        "output": 65536
-                    }
-                },
-                "haiku-5.5": {
-                    "name": "Claude Haiku 5.5",
-                    "cost": [
-                        {
-                            "input": 0.1,
-                            "output": 0.5,
-                            "cache_read": 0.01,
-                            "cache_write": 0.125
-                        },
-                        {
-                            "tier": {
-                                "type": "context",
-                                "size": 100000
-                            },
-                            "input": 0.5,
-                            "output": 2.5,
-                            "cache_read": 0.05,
-                            "cache_write": 0.625
-                        }
-                    ],
-                    "capabilities": {
-                        "tools": true,
-                        "input": [
-                            "text",
-                            "image"
-                        ],
-                        "output": [
-                            "text"
-                        ]
-                    },
-                    "compatibility": {
-                        "reasoningField": "reasoning",
-                        "cacheFormat": "anthropic"
-                    },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ],
-                    "limit": {
-                        "context": 1000000,
-                        "output": 65536
-                    }
-                },
-                "mai-image-2.7-flash": {
-                    "name": "MAI Image 2.7 Flash",
-                    "capabilities": {
-                        "input": [
-                            "text"
-                        ],
-                        "output": [
-                            "image"
-                        ]
-                    },
-                    "limit": {
-                        "context": 4096,
-                        "output": 4096
-                    }
-                },
-                "mai-image-2.7": {
-                    "name": "MAI Image 2.7",
-                    "capabilities": {
-                        "input": [
-                            "text"
-                        ],
-                        "output": [
-                            "image"
-                        ]
-                    },
-                    "limit": {
-                        "context": 4096,
-                        "output": 4096
-                    }
-                },
-                "kimi-k3.1-pro": {
-                    "name": "Kimi K3.1 Pro",
-                    "cost": {
-                        "input": 2,
-                        "output": 10,
                         "cache": {
-                            "read": 0.2,
-                            "write": 2
+                            "read": 0.26,
+                            "write": 0
                         }
                     },
                     "capabilities": {
                         "tools": true,
                         "input": [
-                            "text",
-                            "image"
+                            "text"
                         ],
                         "output": [
                             "text"
@@ -307,40 +115,116 @@
                     "compatibility": {
                         "reasoningField": "reasoning"
                     },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ],
                     "limit": {
-                        "context": 1048576,
+                        "context": 200000,
+                        "output": 65536
+                    }
+                },
+                "mimo-v2.6-flash": {
+                    "name": "MiMo V2.6 Flash",
+                    "cost": {
+                        "input": 0.14,
+                        "output": 0.28,
+                        "cache": {
+                            "read": 0.0028,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning"
+                    },
+                    "limit": {
+                        "context": 200000,
+                        "output": 65536
+                    }
+                },
+                "deepseek-v4.1-flash-1017": {
+                    "name": "DeepSeek V4.1 Flash 1017",
+                    "cost": {
+                        "input": 0.15,
+                        "output": 0.6,
+                        "cache": {
+                            "read": 0.003,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning"
+                    },
+                    "limit": {
+                        "context": 200000,
+                        "output": 65536
+                    }
+                },
+                "qwen-3.8-27b-uncensored": {
+                    "name": "Qwen 3.8 27B Uncensored",
+                    "cost": {
+                        "input": 0.15,
+                        "output": 0.47,
+                        "cache": {
+                            "read": 0.016,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning"
+                    },
+                    "limit": {
+                        "context": 200000,
+                        "output": 65536
+                    }
+                },
+                "qwen-3.8-flash-next-uncensored": {
+                    "name": "Qwen 3.8 Flash Next Uncensored",
+                    "cost": {
+                        "input": 0.15,
+                        "output": 0.47,
+                        "cache": {
+                            "read": 0.016,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning"
+                    },
+                    "limit": {
+                        "context": 200000,
                         "output": 65536
                     }
                 }
