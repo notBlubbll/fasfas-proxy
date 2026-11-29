@@ -116,7 +116,7 @@
                         "reasoningField": "reasoning"
                     },
                     "limit": {
-                        "context": 200000,
+                        "context": 1048576,
                         "output": 65536
                     },
                     "variants": [

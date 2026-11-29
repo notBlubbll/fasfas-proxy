@@ -2003,7 +2003,7 @@ const CONTEXT_WINDOWS = {
   "hy4-flash": 200000,
   "glm-5.3-flash": 200000,
   "glm-5.3": 200000,
-  "glm-5.2": 200000,
+  "glm-5.2": 1048576,
   "mimo-v2.6-flash": 200000,
   "deepseek-v4.1-flash-1017": 200000,
   "qwen-3.8-27b-uncensored": 200000,

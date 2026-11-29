@@ -35,7 +35,7 @@ on a different model instead of killing the turn.
 | `hy4-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `glm-5.3-flash` | 200,000 | 65,536 | not tested | yes | 40 | 10,485,760 |
 | `glm-5.3` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `glm-5.2` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `glm-5.2` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `mimo-v2.6-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `deepseek-v4.1-flash-1017` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `qwen-3.8-27b-uncensored` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
@@ -54,7 +54,10 @@ on a different model instead of killing the turn.
   input; a model listed in `FASFAS_PROXY_VISION_TARGETS` gets its images
   captioned by the vision model instead.
 - `glm-5.2` is known text only: an image request gets `404 No endpoints found
-  that support image input` from the gateway.
+  that support image input` from the gateway. Its real context is 1,048,576
+  tokens: a 947,986-token prompt was accepted, and 1,048,577 was rejected with
+  that maximum. `/v1/models` under-reports it as 200,000, so the config uses the
+  measured value.
 - `glm-5.3-flash` has the largest request budget (40 requests/minute per key).
   The rest are 20/minute per key, with the same 10,485,760-token minute cap.
 
