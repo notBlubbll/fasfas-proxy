@@ -2001,7 +2001,7 @@ function trimOldImages(body) {
 // Used only to decide when a compaction request is too big to send whole.
 const CONTEXT_WINDOWS = {
   "hy4-flash": 200000,
-  "glm-5.3-flash": 200000,
+  "glm-5.3-flash": 1048576,
   "glm-5.3": 200000,
   "glm-5.2": 1048576,
   "mimo-v2.6-flash": 200000,

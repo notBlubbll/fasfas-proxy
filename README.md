@@ -33,7 +33,7 @@ on a different model instead of killing the turn.
 | Model | Context | Output | Image | Tools | Req/min | Tok/min |
 | --- | --- | --- | --- | --- | --- | --- |
 | `hy4-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `glm-5.3-flash` | 200,000 | 65,536 | not tested | yes | 40 | 10,485,760 |
+| `glm-5.3-flash` | 1,048,576 | 65,536 | ✅ verified | yes | 40 | 10,485,760 |
 | `glm-5.3` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `glm-5.2` | 1,048,576 | 65,536 | via captioning | yes | 20 | 10,485,760 |
 | `mimo-v2.6-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
@@ -62,7 +62,11 @@ on a different model instead of killing the turn.
   that maximum. `/v1/models` under-reports it as 200,000, so the config uses the
   measured value.
 - `glm-5.3-flash` has the largest request budget (40 requests/minute per key).
-  The rest are 20/minute per key, with the same 10,485,760-token minute cap.
+  Its real context is 1,048,576 tokens: 1,037,508 accepted, 1,048,577 rejected
+  with that maximum. `/v1/models` under-reports it as 200,000, so the config uses
+  the measured value. All five reasoning efforts (`low`, `medium`, `high`,
+  `xhigh`, `max`) returned 200 against the gateway. The rest of the list are
+  20/minute per key, with the same 10,485,760-token minute cap.
 
 > **Costs** in `/usage` and the panel are estimates using OpenCode's published
 > token rates. They are not what this gateway bills (it currently bills nothing).
