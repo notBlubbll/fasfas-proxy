@@ -1569,10 +1569,22 @@ async function handle(req, res) {
       },
       keys: accountKeys,
       // Account totals: the per-key caps times the configured key count.
+      // Every known model, so a model covered only by the `*` fallback still shows
+      // its cap in the panel instead of a bare row.
       limits: Object.fromEntries(
-        [...LIMITS].filter(([k]) => k !== "*").map(([k, v]) => [k, `${v.max * accountKeys}/${v.windowMs / 1000}s`])),
+        [...new Set([...Object.keys(CONTEXT_WINDOWS), ...LIMITS.keys()])]
+          .filter((k) => k !== "*")
+          .flatMap((k) => {
+            const v = LIMITS.get(k) || LIMIT_FALLBACK;
+            return v ? [[k, `${v.max * accountKeys}/${v.windowMs / 1000}s`]] : [];
+          })),
       tokenLimits: Object.fromEntries(
-        [...TOKEN_LIMITS].filter(([k]) => k !== "*").map(([k, v]) => [k, `${v.max * accountKeys}/${v.windowMs / 1000}s`])),
+        [...new Set([...Object.keys(CONTEXT_WINDOWS), ...TOKEN_LIMITS.keys()])]
+          .filter((k) => k !== "*")
+          .flatMap((k) => {
+            const v = TOKEN_LIMITS.get(k) || TOKEN_FALLBACK;
+            return v ? [[k, `${v.max * accountKeys}/${v.windowMs / 1000}s`]] : [];
+          })),
       models,
       updated: now,
     }, null, 2) + "\n", { "cache-control": "no-store", "access-control-allow-origin": "*" });
