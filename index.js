@@ -1,12 +1,12 @@
-// fasfas-proxy/index.js — OpenCode V2 plugin: local OpenAI-compatible proxy
+// fasfas-proxy/index.js Ã¢â‚¬â€ OpenCode V2 plugin: local OpenAI-compatible proxy
 // for an ai.coffeevps.com-style gateway.
 //
 // It does two things:
-//   1. RATE LIMITING — the gateway enforces a hard per-model cap and answers
+//   1. RATE LIMITING Ã¢â‚¬â€ the gateway enforces a hard per-model cap and answers
 //      429 when a turn fans out (subagents, retries). The proxy paces requests
 //      per model with a sliding window, so the cap is never hit. Limits are
 //      configurable and are also learned from the gateway's own 429 text.
-//   2. VISION HANDOFF — models that cannot accept images get their image parts
+//   2. VISION HANDOFF Ã¢â‚¬â€ models that cannot accept images get their image parts
 //      captioned by a vision model and replaced with the caption text, so a
 //      text-only model answers normally. One request in, one stream out.
 //
@@ -14,7 +14,7 @@
 // header is forwarded upstream unchanged and the request body (including the
 // model id) is forwarded byte-exact.
 //
-// rev: 1 — plugin contract, hot-reload guard, crash guards, EADDRINUSE
+// rev: 1 Ã¢â‚¬â€ plugin contract, hot-reload guard, crash guards, EADDRINUSE
 //         retry-listen, raw http(s) sockets, streaming passthrough,
 //         per-model sliding-window limiter, 429 learn + retry,
 //         model-based vision handoff, /healthz + /status.
@@ -60,40 +60,35 @@ const UPSTREAM = (() => {
 // `*` is the fallback for models without an explicit entry; 0 = unlimited.
 // A model with no entry and no `*` is unlimited.
 //
-// Defaults measured against the live gateway (dashboard + 429 probes), 2026-11-29:
-//   glm-5.3-flash       40 req/min, 10,485,760 tokens/min
-//   hy4-flash           20 req/min, 10,485,760 tokens/min
-//   glm-5.3             20 req/min, 10,485,760 tokens/min
-//   glm-5.2             20 req/min, 10,485,760 tokens/min
-//   mimo-v2.6-flash     20 req/min, 10,485,760 tokens/min
-//   deepseek-v4.1-flash-1017        20 req/min, 10,485,760 tokens/min
-//   qwen-3.8-27b-uncensored         20 req/min, 10,485,760 tokens/min
-//   qwen-3.8-flash-next-uncensored  20 req/min, 10,485,760 tokens/min
-// Per key. The account total is these caps times the number of configured keys.
+// Defaults measured against the live gateway dashboard, 2026-12-02: every model
+// shares a 10,485,760 tokens/min budget per key; requests run 20/min except where
+// a bigger cap is known (glm-5.3-flash and deepseek-v4.1-flash-1 at 40/min).
 const LIMITS_DEFAULT =
-  "hy4-flash=20/60s,glm-5.3-flash=40/60s,glm-5.3=20/60s,glm-5.2=20/60s," +
-  "mimo-v2.6-flash=20/60s,deepseek-v4.1-flash-1017=20/60s," +
-  "qwen-3.8-27b-uncensored=20/60s,qwen-3.8-flash-next-uncensored=20/60s";
+  "*=20/60s,glm-5.3-flash=40/60s,gemini-3.5-flash-lite=40/60s";
 
 // Token-per-minute budget per model, straight from the gateway dashboard.
-// Env format (FASFAS_PROXY_TOKEN_LIMITS): "hy4-flash=10485760/60s".
-// Unlisted models have no token budget.
-const TOKEN_LIMITS_DEFAULT =
-  "hy4-flash=10485760/60s,glm-5.3-flash=10485760/60s,glm-5.3=10485760/60s,glm-5.2=10485760/60s," +
-  "mimo-v2.6-flash=10485760/60s,deepseek-v4.1-flash-1017=10485760/60s," +
-  "qwen-3.8-27b-uncensored=10485760/60s,qwen-3.8-flash-next-uncensored=10485760/60s";
+// The gateway hands every model the same 10,485,760-token minute, so a `*`
+// fallback covers them all. Env format: "minimax-m3.1-flash=262144/60s".
+const TOKEN_LIMITS_DEFAULT = "*=10485760/60s";
 
 // USD per 1M tokens, from the OpenCode Go / cline-pass tables. Rates the catalog
 // does not list stay at $0. Override with FASFAS_PROXY_PRICING="model=in/out/cached,...".
+// Gateway-side prices are $0 for everything, so these are the OpenCode Go catalog
+// rates used for cost estimates; models absent from the catalog stay at $0.
 const PRICING_DEFAULT = {
-  "hy4-flash": { in: 0, out: 0, cached: 0 }, // free tier in the catalog
+  // stepfun has no catalog rate anywhere; keep it at $0.
+  "stepfun-5": { in: 0, out: 0, cached: 0 },
+  "stepfun-5-uncensored": { in: 0, out: 0, cached: 0 },
+  // cline-pass / opencode-go.
+  "minimax-m3.1-flash": { in: 0.15, out: 0.60, cached: 0.015 },
   "glm-5.3-flash": { in: 0.15, out: 0.50, cached: 0.03 },
   "glm-5.3": { in: 1.40, out: 4.40, cached: 0.26 },
   "glm-5.2": { in: 1.40, out: 4.40, cached: 0.26 },
-  "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
-  "deepseek-v4.1-flash-1017": { in: 0.15, out: 0.60, cached: 0.003 },
+  // OpenCode catalog.
+  "gemini-3.5-flash-lite": { in: 0.30, out: 2.50, cached: 0.03 },
+  "deepseek-v4.1-flash-1": { in: 0.15, out: 0.60, cached: 0.003 },
+  "deepseek-v4.1-flash-uncensored": { in: 0.15, out: 0.60, cached: 0.003 },
   "qwen-3.8-27b-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
-  "qwen-3.8-flash-next-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
 };
 
 // Models the gateway no longer lists. Kept only so requests already in the usage
@@ -103,6 +98,7 @@ const RETIRED_PRICING = {
   "qwen3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
   "sonnet-5.5": { in: 2.00, out: 10.00, cached: 0.10 },
   "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
+  "deepseek-v4.1-flash-1017": { in: 0.15, out: 0.60, cached: 0.003 },
   "haiku-5.5": { in: 0.10, out: 0.50, cached: 0.01 },
   "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
   "mai-image-2.6-flash": { in: 0, out: 0, cached: 0 },
@@ -1210,8 +1206,8 @@ async function visionHandoff(rawBody, model, auth, force = false, slot = 0) {
       msgs[img.mi].content[img.pi] = {
         type: "text",
         text: desc
-          ? `[Image attached by the user — description produced by ${VISION_MODEL}:]\n${desc}`
-          : "[Image attached by the user — vision analysis unavailable]",
+          ? `[Image attached by the user Ã¢â‚¬â€ description produced by ${VISION_MODEL}:]\n${desc}`
+          : "[Image attached by the user Ã¢â‚¬â€ vision analysis unavailable]",
       };
     }
   }
@@ -2000,14 +1996,16 @@ function trimOldImages(body) {
 // Context windows as the gateway reports them (/v1/models max_model_len).
 // Used only to decide when a compaction request is too big to send whole.
 const CONTEXT_WINDOWS = {
-  "hy4-flash": 200000,
+  "stepfun-5": 1048576,
+  "stepfun-5-uncensored": 1048576,
+  "minimax-m3.1-flash": 262144,
   "glm-5.3-flash": 1048576,
-  "glm-5.3": 200000,
+  "gemini-3.5-flash-lite": 1048576,
+  "glm-5.3": 1048576,
   "glm-5.2": 1048576,
-  "mimo-v2.6-flash": 200000,
-  "deepseek-v4.1-flash-1017": 200000,
-  "qwen-3.8-27b-uncensored": 200000,
-  "qwen-3.8-flash-next-uncensored": 200000,
+  "deepseek-v4.1-flash-1": 1048576,
+  "deepseek-v4.1-flash-uncensored": 1048576,
+  "qwen-3.8-27b-uncensored": 1048576,
 };
 
 // Trim a compaction body so the summary request fits in the model's context.
@@ -2283,7 +2281,7 @@ async function startServer(port, mode) {
   server.on("error", (err) => {
     if (shuttingDown) return;
     if (err && err.code === "EADDRINUSE") {
-      log(`port ${port} busy — retrying every 5s`);
+      log(`port ${port} busy Ã¢â‚¬â€ retrying every 5s`);
       scheduleListenRetry();
     } else {
       log(`server error: ${err?.stack || err}`);

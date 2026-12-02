@@ -32,27 +32,47 @@ on a different model instead of killing the turn.
 
 | Model | Context | Output | Image | Tools | Req/min | Tok/min |
 | --- | --- | --- | --- | --- | --- | --- |
-| `hy4-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `stepfun-5` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `stepfun-5-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `minimax-m3.1-flash` | 262,144 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `glm-5.3-flash` | 1,048,576 | 65,536 | ✅ verified | yes | 40 | 10,485,760 |
-| `glm-5.3` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `gemini-3.5-flash-lite` | 1,048,576 | 65,536 | not tested | yes | 40 | 10,485,760 |
+| `glm-5.3` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
 | `glm-5.2` | 1,048,576 | 65,536 | via captioning | yes | 20 | 10,485,760 |
-| `mimo-v2.6-flash` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `deepseek-v4.1-flash-1017` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `qwen-3.8-27b-uncensored` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `qwen-3.8-flash-next-uncensored` | 200,000 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `deepseek-v4.1-flash-1` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `deepseek-v4.1-flash-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
+| `qwen-3.8-27b-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
 
 > The limits are **per key**: the gateway's real caps, as shown on each key's
 > dashboard. The account total is the per-key cap × the number of configured
 > keys, so two keys double what `/status` and the panel report. One key shows the
 > original numbers.
 
+- **Speed ranking (2026-12-02, end-to-end, 12k-token prompt, >256k-context models
+  only):** glm-5.3-flash 48.4 tok/s, glm-5.3 45.1, stepfun-5 44.6,
+  qwen-3.8-27b-uncensored 44.1, glm-5.2 41.0, stepfun-5-uncensored 40.2,
+  deepseek-v4.1-flash-uncensored 36.3, deepseek-v4.1-flash-1 27.8,
+  gemini-3.5-flash-lite 17.3. Wall clock from send to last byte, so reasoning
+  tokens count. `minimax-m3.1-flash` was left out (context 262k is under the bar).
+- `claude-opus-5-5` is off: the gateway gives it a `0 / 0` request and token
+  limit and every call returns `429 token limit reached (0 of 0)`, so it is not
+  in the config.
+- **Verified against the live gateway (2026-12-02).** The ten models above answered
+  with a real reply to "state the model you are, pong" through the proxy. Eleven
+  more are listed by the gateway but answered `503`/`502`/`400 Model is
+  unavailable` on both keys, streamed and not, repeatedly over three minutes:
+  `claude-opus-5-5` (429, gateway-side `0 of 0` token limit), `deepseek-v4.1-flash-2`,
+  `hy4-flash`, `mimo-v2.6-flash`, `muse-spark-1.2`, `muse-spark-1.3`,
+  `mistral-small-3.1-24b`, `llama-3.3-70b`, `llama-4-17b-16e`, `gemma-4-26b-a4b`,
+  `qwen-3.8-27b`. They stay out of the config until the gateway serves them.
 - **The limits are per model, not shared.** The aggregate ceiling is 180 req/min
-  and 83.9M tok/min per key, reached only by running every model at once;
+  and 104.9M tok/min per key, reached only by running every model at once;
   saturating one model leaves the others untouched.
-- All eight are configured with tools, streaming and a 200,000-token context.
-  Image input is not verified for them, so the example config declares text
-  input; a model listed in `FASFAS_PROXY_VISION_TARGETS` gets its images
-  captioned by the vision model instead.
+- All ten are configured with tools, streaming and the context size the gateway
+  reports (`minimax-m3.1-flash` is the exception at 262,144). Image input is not
+  verified for them, so the example config declares text input; `glm-5.2` is
+  listed in `FASFAS_PROXY_VISION_TARGETS` and gets its images captioned by
+  `glm-5.3-flash` first.
 - `glm-5.2` sees images through the proxy: OpenCode sends the image parts (the
   config declares `input: ["text", "image"]`), and the proxy replaces each one
   with a caption from the vision model before the request goes upstream
