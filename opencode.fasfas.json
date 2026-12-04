@@ -372,66 +372,6 @@
                         }
                     ]
                 },
-                "gemini-4-hydrogen": {
-                    "name": "Gemini 4 Hydrogen",
-                    "cost": {
-                        "input": 1.5,
-                        "output": 7.5,
-                        "cache": {
-                            "read": 0.075,
-                            "write": 0
-                        }
-                    },
-                    "capabilities": {
-                        "tools": true,
-                        "input": [
-                            "text",
-                            "image"
-                        ],
-                        "output": [
-                            "text"
-                        ]
-                    },
-                    "compatibility": {
-                        "reasoningField": "reasoning"
-                    },
-                    "limit": {
-                        "context": 1048576,
-                        "output": 65536
-                    },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ]
-                },
                 "glm-5.3": {
                     "name": "GLM 5.3",
                     "cost": {
@@ -817,66 +757,6 @@
                     },
                     "limit": {
                         "context": 256144,
-                        "output": 65536
-                    },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ]
-                },
-                "llama-3.3-70b": {
-                    "name": "Llama 3.3 70B",
-                    "cost": {
-                        "input": 0.59,
-                        "output": 0.79,
-                        "cache": {
-                            "read": 0.295,
-                            "write": 0
-                        }
-                    },
-                    "capabilities": {
-                        "tools": true,
-                        "input": [
-                            "text",
-                            "image"
-                        ],
-                        "output": [
-                            "text"
-                        ]
-                    },
-                    "compatibility": {
-                        "reasoningField": "reasoning"
-                    },
-                    "limit": {
-                        "context": 128000,
                         "output": 65536
                     },
                     "variants": [
@@ -1358,30 +1238,6 @@
                 },
                 "flux-1-dev": {
                     "name": "FLUX.1 Dev",
-                    "cost": {
-                        "input": 0,
-                        "output": 0,
-                        "cache": {
-                            "read": 0,
-                            "write": 0
-                        }
-                    },
-                    "capabilities": {
-                        "tools": false,
-                        "input": [
-                            "text"
-                        ],
-                        "output": [
-                            "text"
-                        ]
-                    },
-                    "limit": {
-                        "context": 32768,
-                        "output": 32768
-                    }
-                },
-                "plamo-2-translate": {
-                    "name": "Plamo 2 Translate",
                     "cost": {
                         "input": 0,
                         "output": 0,
