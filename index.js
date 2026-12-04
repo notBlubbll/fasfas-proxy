@@ -126,22 +126,22 @@ const STYLE_OVERRIDE = (() => {
 const PRICING_DEFAULT = {
   // --- chat models, live 2026-12-04 (rates: OpenCode Go / cline-pass / OpenRouter
   // catalogs; the gateway itself bills nothing) ---
-  "stepfun-5": { in: 0, out: 0, cached: 0 },
-  "stepfun-5-uncensored": { in: 0, out: 0, cached: 0 },
+  // OpenCode/OpenRouter catalog rates (models.dev + /api/model agree).
+  "stepfun-5": { in: 1.00, out: 2.70, cached: 0.10 },
+  "stepfun-5-uncensored": { in: 1.00, out: 2.70, cached: 0.10 },
   "minimax-m3.1-flash": { in: 0.15, out: 0.60, cached: 0.015 },
   "glm-5.3-flash": { in: 0.15, out: 0.50, cached: 0.03 },
   "glm-5.3": { in: 1.40, out: 4.40, cached: 0.26 },
   "glm-5.2": { in: 1.40, out: 4.40, cached: 0.26 },
   "gemini-3.5-flash-lite": { in: 0.30, out: 2.50, cached: 0.03 },
-  "amazon-ergo": { in: 0, out: 0, cached: 0 }, // no catalog rate anywhere
+  "amazon-ergo": { in: 1.00, out: 3.00, cached: 0.03 },
   "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
   "kimi-k3": { in: 3.00, out: 15.00, cached: 0.30 },
   "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
   "qwen-3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
   "qwen-3.8-27b-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
-  // No catalog rate for the 35B-A3B variant (models.dev only lists qwen4-max at
-  // 1.5/4.5, a different model); priced at 0 rather than guessed.
-  "qwen-4-35b-a3b": { in: 0, out: 0, cached: 0 },
+  // Models.dev (alibaba, morph) and /api/model (openrouter) agree on this one.
+  "qwen-4-35b-a3b": { in: 0.06, out: 0.36, cached: 0.003 },
   "gemma-4-26b-a4b": { in: 0.09, out: 0.30, cached: 0.05 },
   "mistral-small-3.1-24b": { in: 0.351, out: 0.555, cached: 0 },
   "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
@@ -1039,7 +1039,7 @@ const PING_TIMEOUT_MS = Number(process.env.FASFAS_PROXY_PING_TIMEOUT_MS) || 3000
 const PING_MAX_WAIT_MS = Math.min(Number(process.env.FASFAS_PROXY_PING_WAIT_MS) || 180000, PING_TIMEOUT_MS);
 let lastAuthHeader = null; // most recent gateway credential seen on a real request
 
-async function pingModel(model, auth, pingSlot = 0) {
+async function pingModel(model, auth, pingSlot = 0, opts = {}) {
   const started = Date.now();
   // Include the reply budget so the token reservation cannot push a window over
   // its cap: the limiter sees prompt + max_tokens up front.
@@ -1076,8 +1076,9 @@ async function pingModel(model, auth, pingSlot = 0) {
     const text = (j?.choices?.[0]?.message?.content || "").trim();
     const u = parseUsageFromText(res.text);
     // A non-streaming reply has no first-token time, so it carries no gm/ttft and
-    // stays out of tok/s; it still counts toward requests and tokens.
-    if (u) appendUsageRecord({ t: Date.now(), m: model, i: u.prompt, o: u.completion, r: u.reasoning, c: u.cached, ms: Math.max(0, ms - queueMs) });
+    // stays out of tok/s; it still counts toward requests and tokens — unless
+    // the caller is housekeeping (the down-prober), which must stay invisible.
+    if (u && opts.record !== false) appendUsageRecord({ t: Date.now(), m: model, i: u.prompt, o: u.completion, r: u.reasoning, c: u.cached, ms: Math.max(0, ms - queueMs) });
     reconcileTokens(reservation, estTokens, Buffer.byteLength(res.text));
     return { model, ok: true, queueMs, ms, text };
   } catch (e) {
@@ -1440,8 +1441,13 @@ async function refreshGatewayConfig() {
   // Context windows: chat models only (entries with a modality are not chat).
   for (const m of catalog) {
     if (m?.id && Number.isFinite(m.max_model_len) && !m.modality && CONTEXT_WINDOWS[m.id] !== m.max_model_len) {
-      CONTEXT_WINDOWS[m.id] = m.max_model_len;
-      changed++;
+      // Never shrink a window that was verified by probing the gateway: its own
+      // max_model_len under-reports (deepseek-v4.1-flash claims 200000 but
+      // accepts 1M tokens), and this refresh runs every 10 minutes.
+      if (m.max_model_len > (CONTEXT_WINDOWS[m.id] || 0) || !PROBED_CONTEXT_WINDOWS.has(m.id)) {
+        CONTEXT_WINDOWS[m.id] = m.max_model_len;
+        changed++;
+      }
     }
   }
   // Request and token caps, window from window_seconds (default 60s).
@@ -1469,6 +1475,69 @@ async function refreshGatewayConfig() {
   }
   gatewayConfig = { fetchedAt: Date.now(), models: catalog.length, limits: caps.length, changed };
   log(`gateway config applied: ${catalog.length} models, ${caps.length} limit entries, ${changed} change(s)`);
+}
+
+// ---- down-model fallback ----------------------------------------------------
+// When a model stops answering, a request for it goes to this one instead of
+// failing the turn. A prober pings the offered chat models every
+// FASFAS_PROXY_DOWN_PROBE_MS (default 5 min) and keeps the set current, so the
+// switch back is automatic: the probe that sees a 200 clears the model and the
+// very next request is served by the model the user picked again.
+const DOWN_FALLBACK = (process.env.FASFAS_PROXY_DOWN_FALLBACK || "glm-5.3-flash").trim();
+const DOWN_PROBE_MS = Math.max(500, Number(process.env.FASFAS_PROXY_DOWN_PROBE_MS) || 300000);
+// Which models the prober covers. Default: every offered chat model. Set a
+// comma-separated list to narrow it (or "none" to stop probing entirely).
+const DOWN_PROBE_MODELS = String(process.env.FASFAS_PROXY_DOWN_PROBE_MODELS || "").trim();
+const downModels = new Set();
+const downSince = new Map();
+const downStats = {}; // model -> { failures, recoveries, lastError }
+
+// A prober ping is housekeeping: it must not show up in the usage table, or
+// every model would gain a phantom request every cycle.
+async function pingModelQuiet(model) {
+  const auth = keyPool.length ? `Bearer ${keyPool[0]}` : lastAuthHeader;
+  return pingModel(model, auth, 0, { record: false });
+}
+
+async function probeDownModels() {
+  // A probe needs a credential: the key pool, or one already seen on a real
+  // request. With neither, probing would 401 upstream and mark every model
+  // down on a false reading.
+  const auth = keyPool.length ? `Bearer ${keyPool[0]}` : lastAuthHeader;
+  if (!auth) return;
+  const models = DOWN_PROBE_MODELS
+    ? DOWN_PROBE_MODELS.split(",").map((s) => s.trim()).filter(Boolean)
+    : [...CONTEXT_WINDOWS.keys()];
+  for (const model of models) {
+    if (model === DOWN_FALLBACK) continue;
+    const r = await pingModelQuiet(model);
+    if (r.ok) {
+      if (downModels.delete(model)) {
+        const since = downSince.get(model);
+        downSince.delete(model);
+        const st = (downStats[model] = downStats[model] || { failures: 0, recoveries: 0, lastError: null });
+        st.recoveries++;
+        log(`prober: ${model} is back after ${since ? Math.round((Date.now() - since) / 1000) + "s" : "?"}; requests go to it again`);
+      }
+    } else if (!r.skipped) {
+      const st = (downStats[model] = downStats[model] || { failures: 0, recoveries: 0, lastError: null });
+      st.failures++;
+      st.lastError = String(r.error || "").slice(0, 160);
+      if (!downModels.has(model)) {
+        downModels.add(model);
+        downSince.set(model, Date.now());
+        log(`prober: ${model} is down (${st.lastError}); falling back to ${DOWN_FALLBACK || "retry-then-forward"}`);
+      }
+    }
+  }
+}
+
+function downReport() {
+  return [...downModels].map((m) => ({
+    model: m,
+    since: downSince.get(m) || null,
+    ...((downStats[m] && { failures: downStats[m].failures, lastError: downStats[m].lastError }) || {}),
+  }));
 }
 
 function readBody(req) {
@@ -1753,6 +1822,7 @@ async function handle(req, res) {
         handoffs: PROXY_STATE.compactionHandoffs || 0,
       },
       gatewayConfig,
+      down: { fallback: DOWN_FALLBACK || null, models: downReport() },
       keys: accountKeys,
       // Account totals: the per-key caps times the configured key count.
       // Every known model, so a model covered only by the `*` fallback still shows
@@ -1836,8 +1906,16 @@ async function handle(req, res) {
     let spilledFrom = null;
 
     // Send this request to the overflow model instead of waiting on `model`.
-    const spillOver = async (why) => {
-      const rule = OVERFLOW.get(model);
+    // Spill to a fallback model. The target is the model's own overflow rule
+    // when one exists (that is the specific choice). allowDownFallback adds
+    // the global down-model fallback for models that have no rule: only the
+    // down-prober path asks for it, so a merely saturated model still waits
+    // for its slot instead of silently changing models mid-conversation.
+    const spillOver = async (why, allowDownFallback = false) => {
+      const rule = OVERFLOW.get(model)
+        || (allowDownFallback && DOWN_FALLBACK && model !== DOWN_FALLBACK
+          ? { to: DOWN_FALLBACK, maxWaitMs: OVERFLOW_DEFAULT_WAIT_MS }
+          : null);
       if (!rule || spilledFrom) return false;
       spilledFrom = model;
       const stat = overflowStats.get(model) || { to: rule.to, count: 0 };
@@ -1859,6 +1937,12 @@ async function handle(req, res) {
       }
       return true;
     };
+
+    // A model the prober has marked down goes straight to the fallback: no
+    // wasted attempts, no failed turn for the client.
+    if (isChat && DOWN_FALLBACK && model && model !== DOWN_FALLBACK && !spilledFrom && downModels.has(model)) {
+      await spillOver(`${model} is down (prober)`, true);
+    }
 
     // Any request with a model and a cap is paced, including the non-chat
     // endpoints (ocr, images, translate, embeddings, rerank, audio): the gateway
@@ -1886,6 +1970,7 @@ async function handle(req, res) {
     const maxAttempts = MAX_429_RETRIES + 2;
     let serverAttempts = 0;
     const budgetStart = Date.now();
+        let lastRetry = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const result = await forward(req, res, url, body, model, isChat, {
         headers: spilledFrom ? { "x-fasfas-overflow": `${spilledFrom}->${model}` } : {},
@@ -1922,6 +2007,10 @@ async function handle(req, res) {
         const maas = /\[400001\]|internal MaaS component/i.test(text);
         const budget = maas || result.status === 400 ? MAX_MAAS_RETRY_MS : RATE_LIMIT_BUDGET_MS;
         if (attemptNo > MAX_5XX_RETRIES || refused || Date.now() - budgetStart > budget) {
+          // Out of retries. A model that is still failing is an outage, so serve
+          // the turn from the overflow model rather than handing the client a
+          // 502. A refusal of the body itself is a real answer and is forwarded.
+          if (!refused && isChat && (await spillOver(`upstream ${result.status} persisted (${attemptNo} attempts)`, true))) continue;
           log(`upstream ${result.status} for ${model} after ${attemptNo - 1} retries${refused ? " (provider refused the body)" : ""}; forwarding it (${body.length} bytes)`);
           clearSessionRetry(sessionId);
           return sendJson(res, result.status, result.text);
@@ -1939,15 +2028,23 @@ async function handle(req, res) {
         log(`429 budget exhausted for ${model}, forwarding the 429`);
         return sendJson(res, result.status, result.text);
       }
-      const { retryMs } = learnFrom429(model, result.headers, result.text, keySlot);
+            const { retryMs } = learnFrom429(model, result.headers, result.text, keySlot);
       PROXY_STATE.retries++;
+      lastRetry = { status: result.status, text: result.text };
       const rule = OVERFLOW.get(model);
       if (rule && !spilledFrom && retryMs > rule.maxWaitMs) {
         await spillOver(`upstream 429, retry in ${Math.round(retryMs / 1000)}s`);
         continue;
       }
-      log(`upstream 429 for ${model}; waiting ${Math.round(retryMs / 1000)}s (attempt ${attempt}/${maxAttempts})`);
+            log(`upstream 429 for ${model}; waiting ${Math.round(retryMs / 1000)}s (attempt ${attempt}/${maxAttempts})`);
       await sleep(retryMs);
+    }
+    // The attempt loop ran out: answer with the last upstream error instead of
+    // leaving the client hanging on an open request.
+    if (lastRetry) {
+      log(`retry attempts exhausted for ${model}; forwarding the last ${lastRetry.status}`);
+      clearSessionRetry(sessionId);
+      return sendJson(res, lastRetry.status, lastRetry.text || `fasfas-proxy: upstream ${lastRetry.status}\n`);
     }
   } finally {
     if (spill) clearOverflowActive(spill.target, spill.from);
@@ -1989,8 +2086,13 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
 
     up.on("error", (err) => {
       if (res.headersSent) { try { res.end(); } catch {} return finish({ done: true }); }
-      log(`upstream error: ${err?.message || err}`);
-      send(res, 502, "text/plain", `fasfas-proxy upstream error: ${err?.message || err}\n`);
+      // A refused or dropped connection is as transient as a 5xx status: let the
+      // caller retry it (and fall back to another model) instead of handing the
+      // client a dead 502 turn.
+      const text = `fasfas-proxy upstream error: ${err?.message || err}`;
+      log(`upstream error: ${text}`);
+      if (isChat && opts.retry5xx) return finish({ serverError: true, status: 502, headers: {}, text });
+      send(res, 502, "text/plain", `${text}\n`);
       finish({ done: true });
     });
 
@@ -2029,6 +2131,11 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
             const errText = text.replace(/\s+/g, " ").slice(0, 400);
             log(`res 200 (stream error) model=${model || "-"} :: ${errText}`);
             if (!res.headersSent) {
+              // "service is temporarily busy" is a rate limit wearing a 503:
+              // absorb it like a 429 instead of surfacing a dead turn.
+              if (isChat && /temporarily busy|rate_limited/i.test(errText)) {
+                return finish({ retry: true, status: 503, headers: rawRes.headers, text: errText });
+              }
               // A mid-stream 400001 from the MaaS layer is transient like the
               // rest: retry the same body instead of surfacing a dead turn.
               if (isChat && opts.retry5xx) {
@@ -2088,6 +2195,12 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
             const text = Buffer.concat(chunks).toString("utf8");
             log(`res ${status} model=${model || "-"} :: ${text.replace(/\s+/g, " ").slice(0, 400)}`);
             if (status === 429 && isChat && model) return finish({ retry: true, status, headers: rawRes.headers, text });
+            // "service is temporarily busy" arrives as a 503 with a rate_limited
+            // code: a rate limit wearing a 5xx. Absorb it like a 429 so it is
+            // retried for the whole budget instead of reaching the client.
+            if (status === 503 && isChat && model && /temporarily busy|rate_limited/i.test(text)) {
+              return finish({ retry: true, status, headers: rawRes.headers, text });
+            }
             // Transient 5xx: let the caller retry the same body.
             if (status >= 500 && isChat && opts.retry5xx) return finish({ serverError: true, status, headers: rawRes.headers, text });
             // The gateway's MaaS layer sometimes rejects a perfectly valid body
@@ -2260,8 +2373,8 @@ function applyStyleOverride(body) {
 }
 
 // Context windows as the gateway reports them (/v1/models max_model_len).
-// Used only to decide when a compaction request is too big to send whole.
-const CONTEXT_WINDOWS = {
+  // Used only to decide when a compaction request is too big to send whole.
+  const CONTEXT_WINDOWS = {
   "stepfun-5": 1048576,
   "stepfun-5-uncensored": 1048576,
   "minimax-m3.1-flash": 262144,
@@ -2270,7 +2383,9 @@ const CONTEXT_WINDOWS = {
   "glm-5.2": 1048576,
   "gemini-3.5-flash-lite": 1048576,
   "amazon-ergo": 1048576,
-  "deepseek-v4.1-flash": 200000,
+  // The gateway's max_model_len says 200000 but its own 4xx at 1M tokens says
+  // the real limit is 1048576 (probed 2026-12-04, 535k tokens accepted).
+  "deepseek-v4.1-flash": 1048576,
   "kimi-k3": 1048576,
   "kimi-k3.1-pro": 1048576,
   "qwen-3.8-27b": 256144,
@@ -2285,6 +2400,12 @@ const CONTEXT_WINDOWS = {
   "grok-4.7": 500000,
   "inkling-2-small": 128000,
 };
+
+// Windows verified by probing the gateway itself, not read off its own report:
+// deepseek-v4.1-flash claims 200000 in /v1/models but answered a 1M-token
+// request (probed 2026-12-04). The periodic gateway refresh must never shrink
+// these back to the under-reported figure.
+const PROBED_CONTEXT_WINDOWS = new Set(["deepseek-v4.1-flash"]);
 
 // Trim a compaction body so the summary request fits in the model's context.
 // Keeps the system prompt (if any) and the most recent messages; drops older
@@ -2564,6 +2685,20 @@ async function startServer(port, mode) {
         }, GATEWAY_CONFIG_REFRESH_MS);
         try { globalThis.__fasfasGatewayConfigTimer.unref(); } catch {}
         globalThis.__fasfasGatewayConfigTimerOwner = INSTANCE_ID;
+      }
+      // Down-model prober: checks the offered models so a dead one is noticed
+      // without a user turn, and so the switch back happens on its own.
+      if (DOWN_FALLBACK && DOWN_PROBE_MODELS !== "none") {
+        if (globalThis.__fasfasDownProbeTimer) clearInterval(globalThis.__fasfasDownProbeTimer);
+        globalThis.__fasfasDownProbeTimer = setInterval(() => {
+          probeDownModels().catch((e) => log(`down probe failed: ${e?.stack || e}`));
+        }, DOWN_PROBE_MS);
+        try { globalThis.__fasfasDownProbeTimer.unref(); } catch {}
+        const firstProbe = setTimeout(() => {
+          probeDownModels().catch((e) => log(`down probe failed: ${e?.stack || e}`));
+        }, Math.min(15000, DOWN_PROBE_MS));
+        try { firstProbe.unref(); } catch {}
+        log(`down fallback: ${DOWN_FALLBACK} (probing every ${Math.round(DOWN_PROBE_MS / 1000)}s)`);
       }
     });
   };

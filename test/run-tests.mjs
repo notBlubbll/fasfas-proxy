@@ -30,10 +30,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- mock upstream ----------
 const seen = [];            // { path, auth, body }
+// The last record is not always the test's own request: the down-model prober
+// pings the mock in the background. Skip ping records so a test can assert on
+// the request it just sent.
+const lastHit = (recs = seen) => { for (let i = recs.length - 1; i >= 0; i--) if (!recs[i].isProbe) return recs[i]; return null; };
 let limitedHits = 0;
 let visionHits = 0;
 let fivexxHits = 0;
 let maasHits = 0;
+let downFlag = true; // mock-downmodel fails while this is true
+let downHits = 0;
+let busyHits = 0;
+let steadyHits = 0;
+let flapHits = 0;
 
 const mock = createServer((req, res) => {
   const chunks = [];
@@ -43,7 +52,23 @@ const mock = createServer((req, res) => {
     let body = {};
     try { body = JSON.parse(raw || "{}"); } catch {}
     const startedAt = Date.now();
-    seen.push({ path: req.url, auth: req.headers.authorization, body, raw, startedAt, acceptEncoding: req.headers["accept-encoding"] });
+    const isProbe = raw.includes("I run <model name>, pong");
+    seen.push({ path: req.url, auth: req.headers.authorization, body, raw, startedAt, isProbe, acceptEncoding: req.headers["accept-encoding"] });
+
+    // Gateway config endpoints: the proxy fetches these at startup and every
+    // 10 minutes. deepseek-v4.1-flash is the probed 1M window the gateway
+    // under-reports; mock-ctx has no probe, so it is a control.
+    if (req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ data: [
+        { id: "deepseek-v4.1-flash", max_model_len: 200000 },
+        { id: "mock-ctx", max_model_len: 200000 },
+      ] }));
+    }
+    if (req.url === "/v1/limits") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ data: [] }));
+    }
 
     if (req.url === "/v1/chat/completions" && body.model === "mock-imgreject" && raw.includes('"image_url"')) {
       res.writeHead(400, { "content-type": "application/json" });
@@ -86,6 +111,41 @@ const mock = createServer((req, res) => {
       return res.end();
     }
 
+    if (req.url === "/v1/chat/completions" && body.model === "mock-502down") {
+      // Always down: the prober marks it, so a request for it never reaches
+      // the upstream at all. Probes are recognised by their fixed prompt so
+      // they do not disturb the request counters.
+      if (!raw.includes("I run <model name>, pong")) steadyHits++;
+      res.writeHead(502, { "content-type": "text/html" });
+      return res.end("<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>Cloudflare</body></html>");
+    }
+
+    if (req.url === "/v1/chat/completions" && body.model === "mock-flap") {
+      // A CDN-style 502 page that never clears: the proxy must retry, then end
+      // the turn on another model instead of forwarding the dead 502.
+      flapHits++;
+      res.writeHead(502, { "content-type": "text/html" });
+      return res.end("<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>Cloudflare</body></html>");
+    }
+
+    if (req.url === "/v1/chat/completions" && body.model === "mock-busy") {
+      // "service is temporarily busy" wearing a 503: absorb and retry.
+      busyHits++;
+      if (busyHits <= 3) {
+        res.writeHead(503, { "content-type": "application/json", "retry-after": "1" });
+        return res.end(JSON.stringify({ error: { code: "rate_limited", message: "service is temporarily busy - try again shortly", param: null, type: "server_error" } }));
+      }
+    }
+
+    if (req.url === "/v1/chat/completions" && body.model === "mock-downmodel") {
+      // Down while downFlag is set, healthy again once the test clears it.
+      downFlag && downHits++;
+      if (downFlag) {
+        res.writeHead(502, { "content-type": "text/html" });
+        return res.end("<!DOCTYPE html><html><body>502</body></html>");
+      }
+    }
+
     if (req.url === "/v1/chat/completions" && body.model === "mock-429") {
       res.writeHead(429, { "content-type": "application/json", "retry-after": "30" });
       return res.end(JSON.stringify({ error: { message: "slow down" } }));
@@ -124,8 +184,9 @@ const mock = createServer((req, res) => {
     }
 
     if (req.url === "/v1/chat/completions" && body.model === "mock-slow") {
+      const rec = lastHit(); // this request's own record
       setTimeout(() => {
-        seen[seen.length - 1].endedAt = Date.now();
+        rec.endedAt = Date.now();
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "slow done" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
       }, 1200);
@@ -209,7 +270,10 @@ const proxy = spawn(process.execPath, [path.join(ROOT, "index.js")], {
     FASFAS_PROXY_KEYS_FILE: KEYS_FILE,
     FASFAS_PROXY_UPSTREAM: `http://127.0.0.1:${mockPort}/v1`,
     FASFAS_PROXY_LIMITS: "mock-ok=2/1000ms,mock-limited=100/1000ms,mock-textonly=0,mock-tokens=0,mock-a=1/500ms,mock-b=1/500ms,mock-src=1/3000ms",
-    FASFAS_PROXY_OVERFLOW: "mock-src=mock-dst:500ms,mock-429=mock-dst:1s",
+        FASFAS_PROXY_OVERFLOW: "mock-src=mock-dst:500ms,mock-429=mock-dst:1s,mock-502down=mock-dst:500ms",
+    FASFAS_PROXY_DOWN_FALLBACK: "mock-ok",
+    FASFAS_PROXY_DOWN_PROBE_MS: "700",
+    FASFAS_PROXY_DOWN_PROBE_MODELS: "mock-downmodel,mock-502down",
     FASFAS_PROXY_TOKEN_LIMITS: "mock-tokens=1000/1000ms",
     FASFAS_PROXY_PRICING: "mock-ok=1/2/0.5,mock-a=1/1/1,mock-b=1/1/1",
     FASFAS_PROXY_VISION_TARGETS: "mock-textonly",
@@ -249,7 +313,7 @@ log("\npassthrough");
   const j = await r.json();
   ok("status 200", r.status === 200);
   ok("model answered", j.choices[0].message.content === "echo:mock-ok");
-  const last = seen[seen.length - 1];
+  const last = lastHit();
   ok("authorization forwarded", last.auth === "Bearer test-key");
   ok("model id forwarded byte-exact", last.body.model === "mock-ok");
   ok("upstream path keeps /v1", last.path === "/v1/chat/completions", last.path);
@@ -587,6 +651,80 @@ log("\ntransient 5xx is retried with backoff");
   ok("session retry state cleared after success", !st.sessions?.ses_5xx_test, JSON.stringify(st.sessions));
 }
 
+log("\na model the prober has marked down never costs the client a 502");
+{
+  const before = steadyHits;
+  const t0 = Date.now();
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json", "x-opencode-session-id": "ses_502down2" },
+    body: JSON.stringify({ model: "mock-502down", messages: [{ role: "user", content: "hi" }] }),
+  });
+  const j = await r.json();
+  ok("client sees 200, not a 502", r.status === 200, `status ${r.status}`);
+  ok("answered by the model's own overflow target", j.choices?.[0]?.message?.content === "echo:mock-dst", JSON.stringify(j).slice(0, 120));
+  ok("response names the spill", r.headers.get("x-fasfas-overflow") === "mock-502down->mock-dst", String(r.headers.get("x-fasfas-overflow")));
+  ok("the dead model was never even called", steadyHits - before === 0, `hits ${steadyHits - before}`);
+  ok("it spilled immediately, no backoff", Date.now() - t0 < 8000, `took ${Date.now() - t0}ms`);
+}
+
+log("\na model that keeps answering 502 is served by another model");
+{
+  const before = flapHits;
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json", "x-opencode-session-id": "ses_flap" },
+    body: JSON.stringify({ model: "mock-flap", messages: [{ role: "user", content: "hi" }] }),
+  });
+  const j = await r.json();
+  ok("client sees 200, not a 502", r.status === 200, `status ${r.status}`);
+  ok("answered by the down fallback", j.choices?.[0]?.message?.content === "echo:mock-ok", JSON.stringify(j).slice(0, 120));
+  ok("response names the spill", r.headers.get("x-fasfas-overflow") === "mock-flap->mock-ok", String(r.headers.get("x-fasfas-overflow")));
+  ok("it retried the 502 before switching", flapHits - before >= 2, `hits ${flapHits - before}`);
+}
+
+log("\nprober marks a model down and back up");
+{
+  await sleep(2000); // two probe cycles: notice the dead model
+  const st0 = await (await fetch(`${base}/status`)).json();
+  ok("prober marked the dead model down", (st0.down?.models || []).some((d) => d.model === "mock-downmodel"), JSON.stringify(st0.down).slice(0, 200));
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json", "x-opencode-session-id": "ses_down" },
+    body: JSON.stringify({ model: "mock-downmodel", messages: [{ role: "user", content: "hi" }] }),
+  });
+  const j = await r.json();
+  ok("a request for the down model is answered by the fallback", j.choices?.[0]?.message?.content === "echo:mock-ok", JSON.stringify(j).slice(0, 120));
+  ok("response names the spill", r.headers.get("x-fasfas-overflow") === "mock-downmodel->mock-ok", String(r.headers.get("x-fasfas-overflow")));
+
+  downFlag = false; // the mock is healthy again
+  await sleep(2000); // one probe cycle: notice the recovery
+  const st1 = await (await fetch(`${base}/status`)).json();
+  ok("prober cleared the model when it came back", !(st1.down?.models || []).some((d) => d.model === "mock-downmodel"), JSON.stringify(st1.down).slice(0, 200));
+  const r2 = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json", "x-opencode-session-id": "ses_down2" },
+    body: JSON.stringify({ model: "mock-downmodel", messages: [{ role: "user", content: "hi" }] }),
+  });
+  const j2 = await r2.json();
+  ok("requests go to the original model again", j2.choices?.[0]?.message?.content === "echo:mock-downmodel", JSON.stringify(j2).slice(0, 120));
+  ok("no spill header once it is back", !r2.headers.get("x-fasfas-overflow"), String(r2.headers.get("x-fasfas-overflow")));
+}
+
+log("\nbusy 503 is absorbed, not forwarded");
+{
+  const before = busyHits;
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json", "x-opencode-session-id": "ses_busy" },
+    body: JSON.stringify({ model: "mock-busy", messages: [{ role: "user", content: "hi" }] }),
+  });
+  const j = await r.json();
+  ok("client sees 200", r.status === 200, `status ${r.status}`);
+  ok("answered by the original model", j.choices?.[0]?.message?.content === "echo:mock-busy");
+  ok("the busy 503 was retried, not forwarded", busyHits - before === 4, `hits ${busyHits - before}`);
+}
+
 log("\nmanual ping endpoint");
 {
   const r = await fetch(`${base}/ping`, { method: "POST", body: JSON.stringify({ models: ["mock-ok", "mock-a"] }) });
@@ -626,7 +764,7 @@ log("\nkey pool");
 
   let before = seen.length;
   await chat({}).then((x) => x.text());
-  ok("a session-less request uses the first key", seen[seen.length - 1].auth === "Bearer sk-test-aaaa1111", seen[seen.length - 1].auth);
+  ok("a session-less request uses the first key", lastHit().auth === "Bearer sk-test-aaaa1111", lastHit().auth);
 
   before = seen.length;
   await chat({ "x-opencode-session-id": "ses_alpha" }).then((x) => x.text());
@@ -665,7 +803,7 @@ log("\nkey pool");
 
   before = seen.length;
   await chat({ "x-opencode-session-id": "ses_alpha" }).then((x) => x.text());
-  const afterPin = seen[seen.length - 1].auth;
+  const afterPin = lastHit().auth;
   ok("pinned session follows the chosen key", afterPin === (target === 1 ? "Bearer sk-test-aaaa1111" : "Bearer sk-test-bbbb2222"), afterPin);
 
   const rv = await fetch(`${base}/keys/reveal?slot=1`);
@@ -719,7 +857,7 @@ log("\nkey pool");
 
   before = seen.length;
   await chat({ "x-opencode-session-id": "ses_after" }).then((x) => x.text());
-  ok("inbound credential used again with no pool", seen[seen.length - 1].auth === "Bearer inbound-key", seen[seen.length - 1].auth);
+  ok("inbound credential used again with no pool", lastHit().auth === "Bearer inbound-key", lastHit().auth);
 }
 
 log("\nlive sessions decide placement, pins follow their key");
@@ -762,11 +900,11 @@ log("\nlive sessions decide placement, pins follow their key");
 
   await api({ pin: { session: "ses_remap", key: 2 } });
   await as("ses_remap");
-  ok("pinned to key 2 uses key 2's credential", seen[seen.length - 1].auth === "Bearer sk-load-bbbb2222", seen[seen.length - 1].auth);
+  ok("pinned to key 2 uses key 2's credential", lastHit().auth === "Bearer sk-load-bbbb2222", lastHit().auth);
   const after = await api({ remove: 1 });
   ok("a pin follows its key when an earlier key is removed", after.pins.ses_remap === 1, JSON.stringify(after.pins));
   await as("ses_remap");
-  ok("and the session keeps the same credential", seen[seen.length - 1].auth === "Bearer sk-load-bbbb2222", seen[seen.length - 1].auth);
+  ok("and the session keeps the same credential", lastHit().auth === "Bearer sk-load-bbbb2222", lastHit().auth);
   ok("a session on the removed key loses its pin", after.pins.ses_live1 === undefined, JSON.stringify(after.pins));
   await api({ keys: [] });
 }
@@ -786,7 +924,7 @@ log("\na compressed upstream reply reaches the client as plain bytes");
     ok("the reply is not left compressed", enc === null, String(enc));
     ok("the error text arrives readable", txt.includes("gzipped boom"), txt.slice(0, 80));
   }
-  const mockHit = seen[seen.length - 1];
+  const mockHit = lastHit();
   ok("the upstream is asked for identity encoding", mockHit?.body?.model === "mock-gzip" && mockHit.acceptEncoding === "identity", String(mockHit?.acceptEncoding));
 }
 
@@ -818,7 +956,7 @@ log("\nold images are dropped when a body is over the gateway limit");
     body: JSON.stringify(payload),
   });
   ok("the request still succeeds", r.status === 200, String(r.status));
-  const sent = String(seen[seen.length - 1]?.raw ?? JSON.stringify(seen[seen.length - 1]?.body));
+  const sent = String(lastHit()?.raw ?? JSON.stringify(lastHit()?.body));
   const fwdImages = (sent.match(/"type":"image_url"/g) || []).length;
   ok("the forwarded body is under the 10 MB trigger", sent.length < 10 * 1024 * 1024 && seen.length > before, `${sent.length} bytes`);
   ok("oldest image replaced by a note, newest kept", sent.includes("removed to keep the request") && sent.includes("A".repeat(10) + "3") && fwdImages <= 2, `image parts: ${fwdImages}`);
@@ -835,7 +973,7 @@ log("\nold images are dropped when a body is over the gateway limit");
     body: JSON.stringify({ model: "mock-ok", messages: msgs }),
   });
   ok("count-cap request succeeds", r2.status === 200, String(r2.status));
-  const sent2 = String(seen[seen.length - 1]?.raw ?? JSON.stringify(seen[seen.length - 1]?.body));
+  const sent2 = String(lastHit()?.raw ?? JSON.stringify(lastHit()?.body));
   const kept2 = (sent2.match(/"type":"image_url"/g) || []).length;
   ok("only the newest 6 images are kept", kept2 === 6 && sent2.includes("Image previously shared"), `image parts: ${kept2}`);
 }
@@ -852,11 +990,36 @@ log("\ncompaction body is trimmed when it would not fit the model's context");
     headers: { authorization: "Bearer test-key", "content-type": "application/json" },
     body: JSON.stringify({ model: "haiku-5.5", stream: false, messages: msgs }),
   });
-  const sent = seen[seen.length - 1];
+  const sent = lastHit();
   const sentTokens = Math.ceil(String(sent?.raw || "").length / 4);
   ok("the summary request was sent", r.status === 200 || r.status === 400, String(r.status));
   ok("the forwarded summary request fits the context window", sentTokens <= 1_000_000, `${sentTokens} tokens`);
-  ok("the omitted messages are noted", String(sent?.raw || "").includes("earlier messages omitted"), "");
+ok("the omitted messages are noted", String(sent?.raw || "").includes("earlier messages omitted"), "");
+}
+
+log("\na proxied context window is not shrunk by the gateway's under-reported one");
+{
+  // ~360k tokens of history: over the 200k the gateway claims for every model,
+  // and well inside deepseek's probed 1M window.
+  const big = "lorem ipsum ".repeat(4000); // ~48 KB per message
+  const msgs = [];
+  for (let i = 0; i < 30; i++) msgs.push({ role: i % 2 ? "assistant" : "user", content: big + i });
+  msgs.push({ role: "user", content: "Summarize the conversation so far." });
+
+  const send = (model) => fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model, stream: false, messages: msgs }),
+  }).then((x) => x.text());
+
+  await send("mock-ctx");
+  const control = lastHit();
+  ok("the control model was trimmed to the gateway's 200k figure", String(control?.raw || "").includes("earlier messages omitted"), "");
+
+  await send("deepseek-v4.1-flash");
+  const ds = lastHit();
+  ok("the proxy accepted deepseek's own report", String(ds?.raw || "").includes('"model":"deepseek-v4.1-flash"'), "");
+  ok("the gateway's 200k never shrank the probed window", !String(ds?.raw || "").includes("earlier messages omitted"), "body still trimmed");
 }
 
 log("\nhot reload without a service restart");
