@@ -30,18 +30,57 @@ on a different model instead of killing the turn.
 
 ## Models
 
-| Model | Context | Output | Image | Tools | Req/min | Tok/min |
-| --- | --- | --- | --- | --- | --- | --- |
-| `stepfun-5` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `stepfun-5-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `minimax-m3.1-flash` | 262,144 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `glm-5.3-flash` | 1,048,576 | 65,536 | ✅ verified | yes | 40 | 10,485,760 |
-| `gemini-3.5-flash-lite` | 1,048,576 | 65,536 | not tested | yes | 40 | 10,485,760 |
-| `glm-5.3` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `glm-5.2` | 1,048,576 | 65,536 | via captioning | yes | 20 | 10,485,760 |
-| `deepseek-v4.1-flash-1` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `deepseek-v4.1-flash-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
-| `qwen-3.8-27b-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 10,485,760 |
+Chat models live on the gateway (2026-12-04). Requests and tokens are **per key**:
+
+| Model | Context | Output | Req/min | Tok/min |
+| --- | --- | --- | --- | --- |
+| `amazon-ergo` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `deepseek-v4.1-flash` | 200,000 | 65,536 | 20 | 10,000,000 |
+| `gemini-3.5-flash-lite` | 1,048,576 | 65,536 | 40 | 10,000,000 |
+| `gemini-4-hydrogen` | 1,048,576 | 65,536 | 40 | 10,000,000 |
+| `gemma-4-26b-a4b` | 256,144 | 65,536 | 20 | 10,000,000 |
+| `glm-5.2` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `glm-5.3` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `glm-5.3-flash` | 1,048,576 | 65,536 | 40 | 10,000,000 |
+| `kimi-k3` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `kimi-k3.1-pro` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `llama-3.3-70b` | 128,000 | 65,536 | 20 | 10,000,000 |
+| `mimo-v2.6-flash` | 200,000 | 65,536 | 20 | 10,000,000 |
+| `minimax-m3.1-flash` | 262,144 | 65,536 | 20 | 10,000,000 |
+| `mistral-small-3.1-24b` | 128,000 | 65,536 | 20 | 10,000,000 |
+| `qwen-3.8-27b` | 256,144 | 65,536 | 20 | 10,000,000 |
+| `qwen-3.8-27b-uncensored` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `stepfun-5` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `stepfun-5-uncensored` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+
+Every one of the above answered `Reply with exactly: ok` through the proxy on
+2026-12-04.
+
+Six more chat models are listed by the gateway but do not answer right now, so
+they stay out of the config: `claude-opus-5-5` (429, the gateway gives it a
+`0 / 0` quota and it times out), `glm-5.3-flash-uncensored` and
+`llama-4-17b-16e` (502), `hy4-flash` (503), `muse-spark-1.2` and
+`muse-spark-1.3` (400 `Model is unavailable`).
+
+Non-chat endpoints, also metered on the gateway. The proxy paces them with their
+own request and token caps:
+
+| Model | Endpoint | Req/min | Tok/min |
+| --- | --- | --- | --- |
+| `dots-ocr` | `POST /v1/ocr` | 30 | 2,000,000 |
+| `plamo-2-translate` | `POST /v1/translate` | 60 | 2,000,000 |
+| `flux-1-dev` | `POST /v1/images/generations` | 5 | 100,000 |
+| `qwen-image-2512` | `POST /v1/images/generations` | 5 | 100,000 |
+| `qwen3-embedding-8b` | `POST /v1/embeddings` | 120 | 2,000,000 |
+| `qwen3-reranker-8b` | `POST /v1/rerank` | 120 | 1,000,000 |
+| `qwen3-tts-1.7b` | `POST /v1/audio/speech` | 20 | 2,000,000 |
+| `voxtral-small-24b` | `POST /v1/audio/transcriptions` | 20 | 2,000,000 |
+
+Probed 2026-12-04: `flux-1-dev` (image generation), `qwen3-embedding-8b`,
+`qwen3-reranker-8b`, `dots-ocr` and `qwen3-tts-1.7b` answered `200`;
+`qwen-image-2512` returned 502 and `plamo-2-translate` returned 404
+`model not available`. Image, audio and OCR bodies are not chat payloads, so
+the captions and compaction logic skip them, but they are still paced per model.
 
 > The limits are **per key**: the gateway's real caps, as shown on each key's
 > dashboard. The account total is the per-key cap × the number of configured
@@ -105,10 +144,7 @@ config entry).
 | `qwen3.8-27b` | 1,000,000 | 65,536 | ✅ native | 20 | 3,000,000 | removed | 2026-11-16 | gone from `/v1/models`; calls return `404` |
 | `sonnet-5.5` | 1,000,000 | 65,536 | ? native | 6 | 1,000,000 | removed | 2026-11-17 | gone from `/v1/models`; calls return `404` |
 | `opus-5.5` (Claude Opus 5.5) | not recorded | not recorded | ? native | 100 | 5,000,000 | archived | 2026-11-19 | not on the gateway list; limits from the dashboard |
-| `gemini-4hy` (Gemini 4 Hydrogen) | 1,000,000 | 65,536 | not tested | 20 | 3,000,000 | removed | 2026-11-16 | listed briefly; upstream rejected every call, then it left `/v1/models` |
-| `deepseek-v4.1-flash` | 1,048,576 | 65,536 | not tested | 50 | 5,000,000 | removed | 2026-11-29 | replaced by `deepseek-v4.1-flash-1017` |
 | `haiku-5.5` | 1,000,000 | 65,536 | ✅ native | 30 | 1,000,000 | removed | 2026-11-29 | gone from `/v1/models` |
-| `kimi-k3.1-pro` | 1,048,576 | 65,536 | not tested | 20 | 2,000,000 | removed | 2026-11-29 | gone from `/v1/models` |
 | `mai-image-2.7-flash` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
 | `mai-image-2.7` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
 

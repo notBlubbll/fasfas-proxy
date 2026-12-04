@@ -63,32 +63,64 @@ const UPSTREAM = (() => {
 // Defaults measured against the live gateway dashboard, 2026-12-02: every model
 // shares a 10,485,760 tokens/min budget per key; requests run 20/min except where
 // a bigger cap is known (glm-5.3-flash and deepseek-v4.1-flash-1 at 40/min).
-const LIMITS_DEFAULT =
-  "*=20/60s,glm-5.3-flash=40/60s,gemini-3.5-flash-lite=40/60s";
+// Defaults from the live gateway dashboard (2026-12-04). Requests run 20/min for
+// most models; the four with a bigger cap are listed. Non-chat endpoints carry
+// their own request caps and token budgets.
+const LIMITS_DEFAULT = [
+  "*=20/60s",
+  "glm-5.3-flash=40/60s", "gemini-3.5-flash-lite=40/60s", "gemini-4-hydrogen=40/60s",
+  // non-chat endpoints
+  "dots-ocr=30/60s", "plamo-2-translate=60/60s",
+  "flux-1-dev=5/60s", "qwen-image-2512=5/60s",
+  "qwen3-embedding-8b=120/60s", "qwen3-reranker-8b=120/60s",
+  "qwen3-tts-1.7b=20/60s", "voxtral-small-24b=20/60s",
+].join(",");
 
-// Token-per-minute budget per model, straight from the gateway dashboard.
-// The gateway hands every model the same 10,485,760-token minute, so a `*`
-// fallback covers them all. Env format: "minimax-m3.1-flash=262144/60s".
-const TOKEN_LIMITS_DEFAULT = "*=10485760/60s";
+// Token-per-minute budget per model, from the gateway dashboard. The chat models
+// share a 10,000,000-token minute, so a `*` fallback covers them; the non-chat
+// endpoints have smaller budgets and are listed.
+const TOKEN_LIMITS_DEFAULT = [
+  "*=10000000/60s",
+  "dots-ocr=2000000/60s", "plamo-2-translate=2000000/60s",
+  "flux-1-dev=100000/60s", "qwen-image-2512=100000/60s",
+  "qwen3-embedding-8b=2000000/60s", "qwen3-reranker-8b=1000000/60s",
+  "qwen3-tts-1.7b=2000000/60s", "voxtral-small-24b=2000000/60s",
+].join(",");
 
 // USD per 1M tokens, from the OpenCode Go / cline-pass tables. Rates the catalog
 // does not list stay at $0. Override with FASFAS_PROXY_PRICING="model=in/out/cached,...".
 // Gateway-side prices are $0 for everything, so these are the OpenCode Go catalog
 // rates used for cost estimates; models absent from the catalog stay at $0.
 const PRICING_DEFAULT = {
-  // stepfun has no catalog rate anywhere; keep it at $0.
+  // --- chat models, live 2026-12-04 (rates: OpenCode Go / cline-pass / OpenRouter
+  // catalogs; the gateway itself bills nothing) ---
   "stepfun-5": { in: 0, out: 0, cached: 0 },
   "stepfun-5-uncensored": { in: 0, out: 0, cached: 0 },
-  // cline-pass / opencode-go.
   "minimax-m3.1-flash": { in: 0.15, out: 0.60, cached: 0.015 },
   "glm-5.3-flash": { in: 0.15, out: 0.50, cached: 0.03 },
   "glm-5.3": { in: 1.40, out: 4.40, cached: 0.26 },
   "glm-5.2": { in: 1.40, out: 4.40, cached: 0.26 },
-  // OpenCode catalog.
   "gemini-3.5-flash-lite": { in: 0.30, out: 2.50, cached: 0.03 },
-  "deepseek-v4.1-flash-1": { in: 0.15, out: 0.60, cached: 0.003 },
-  "deepseek-v4.1-flash-uncensored": { in: 0.15, out: 0.60, cached: 0.003 },
+  "gemini-4-hydrogen": { in: 1.50, out: 7.50, cached: 0.075 },
+  "amazon-ergo": { in: 0, out: 0, cached: 0 }, // no catalog rate anywhere
+  "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
+  "kimi-k3": { in: 3.00, out: 15.00, cached: 0.30 },
+  "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
+  "qwen-3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
   "qwen-3.8-27b-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
+  "gemma-4-26b-a4b": { in: 0.09, out: 0.30, cached: 0.05 },
+  "llama-3.3-70b": { in: 0.59, out: 0.79, cached: 0.295 },
+  "mistral-small-3.1-24b": { in: 0.351, out: 0.555, cached: 0 },
+  "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
+  // --- non-chat endpoints: no catalog rate, billed by request, so $0 ---
+  "dots-ocr": { in: 0, out: 0, cached: 0 },
+  "flux-1-dev": { in: 0, out: 0, cached: 0 },
+  "plamo-2-translate": { in: 0, out: 0, cached: 0 },
+  "qwen-image-2512": { in: 0, out: 0, cached: 0 },
+  "qwen3-embedding-8b": { in: 0, out: 0, cached: 0 },
+  "qwen3-reranker-8b": { in: 0, out: 0, cached: 0 },
+  "qwen3-tts-1.7b": { in: 0, out: 0, cached: 0 },
+  "voxtral-small-24b": { in: 0.10, out: 0.30, cached: 0.01 },
 };
 
 // Models the gateway no longer lists. Kept only so requests already in the usage
@@ -99,8 +131,18 @@ const RETIRED_PRICING = {
   "sonnet-5.5": { in: 2.00, out: 10.00, cached: 0.10 },
   "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
   "deepseek-v4.1-flash-1017": { in: 0.15, out: 0.60, cached: 0.003 },
+  "deepseek-v4.1-flash-1": { in: 0.15, out: 0.60, cached: 0.003 },
+  "deepseek-v4.1-flash-uncensored": { in: 0.15, out: 0.60, cached: 0.003 },
   "haiku-5.5": { in: 0.10, out: 0.50, cached: 0.01 },
   "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
+  "qwen-3.8-flash-next-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
+  // Listed by the gateway but not answering right now (502/503/400/timeout).
+  "claude-opus-5-5": { in: 0, out: 0, cached: 0 },
+  "glm-5.3-flash-uncensored": { in: 0.15, out: 0.50, cached: 0.03 },
+  "hy4-flash": { in: 0, out: 0, cached: 0 },
+  "llama-4-17b-16e": { in: 0.59, out: 0.79, cached: 0.295 },
+  "muse-spark-1.2": { in: 0, out: 0, cached: 0 },
+  "muse-spark-1.3": { in: 0, out: 0, cached: 0 },
   "mai-image-2.6-flash": { in: 0, out: 0, cached: 0 },
   "mai-image-2.6": { in: 0, out: 0, cached: 0 },
   "mai-image-2.7-flash": { in: 0, out: 0, cached: 0 },
@@ -1671,7 +1713,11 @@ async function handle(req, res) {
       return true;
     };
 
-    if (isChat && model && limiterFor(model, keySlot)) {
+    // Any request with a model and a cap is paced, including the non-chat
+    // endpoints (ocr, images, translate, embeddings, rerank, audio): the gateway
+    // meters those too. Chat-only concerns (vision captions, compaction) stay
+    // behind isChat below.
+    if (model && limiterFor(model, keySlot)) {
       const rule = OVERFLOW.get(model);
       const queuedAt = Date.now();
       PROXY_STATE.queued++;
@@ -2012,12 +2058,20 @@ const CONTEXT_WINDOWS = {
   "stepfun-5-uncensored": 1048576,
   "minimax-m3.1-flash": 262144,
   "glm-5.3-flash": 1048576,
-  "gemini-3.5-flash-lite": 1048576,
   "glm-5.3": 1048576,
   "glm-5.2": 1048576,
-  "deepseek-v4.1-flash-1": 1048576,
-  "deepseek-v4.1-flash-uncensored": 1048576,
+  "gemini-3.5-flash-lite": 1048576,
+  "gemini-4-hydrogen": 1048576,
+  "amazon-ergo": 1048576,
+  "deepseek-v4.1-flash": 200000,
+  "kimi-k3": 1048576,
+  "kimi-k3.1-pro": 1048576,
+  "qwen-3.8-27b": 256144,
   "qwen-3.8-27b-uncensored": 1048576,
+  "gemma-4-26b-a4b": 256144,
+  "llama-3.3-70b": 128000,
+  "mistral-small-3.1-24b": 128000,
+  "mimo-v2.6-flash": 200000,
 };
 
 // Trim a compaction body so the summary request fits in the model's context.
