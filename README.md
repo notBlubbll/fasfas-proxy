@@ -246,9 +246,21 @@ is dropped or rejected.
 - **A prompt larger than the whole budget is still admitted.** It is clamped to
   the budget and queued behind existing traffic instead of waiting forever.
 - **Transient `5xx` is retried** (`502`, `503`, `504`, `520`, `522`, `524`) with
-  the same body and a 0.5/1/2/4/8s backoff, up to 5 attempts, then the real error
-  is forwarded. The log line carries the body size, so a deterministic
-  oversized-body failure is easy to tell apart from a genuine outage.
+  the same body and a 0.5/1/2/4/8s backoff (capped at 15s), up to 5 attempts,
+  inside the normal rate-limit budget, then the real error is forwarded. The log
+  line carries the body size, so a deterministic oversized-body failure is easy
+  to tell apart from a genuine outage.
+- **A `400001` MaaS rejection is retried too.** `[400001] The request is
+  invalid: the request was rejected by an internal MaaS component` is a gateway
+  fault on a perfectly good body, so it is absorbed like a `5xx` — with a
+  shorter 0.25→4s backoff inside a 60s budget, because a live turn is waiting on
+  it. The same detection covers an error frame that arrives after a `200` status.
+  A provider explicitly refusing the body (`upstream_rejected_request`) is still
+  forwarded, since replaying it cannot help.
+- **A stream that ends without `finish_reason` is closed properly.** Some
+  upstreams drop the last frame; the proxy then writes a
+  `finish_reason: "stop"` frame and `[DONE]` itself, so the client accepts the
+  turn instead of failing with *stream ended without finish_reason*.
 - **Retries are visible.** `/status` reports `retries5xx` plus a per-session map
   keyed by `x-opencode-session-id`, which the desktop plugin renders as a
   composer pill (`Working (12s · retrying 2 · HTTP 502)`).
@@ -530,9 +542,11 @@ detection/defer/fallback, and `/usage` accounting with pricing.
 
 ## Not implemented yet
 
-Only add these if the gateway misbehaves: SSE chunk schema validation,
-transparent retry for 5xx and dropped streams, finish-reason injection,
-buffer-until-complete mode, mid-stream continuation, in-band error detection,
+Done and covered by tests: transparent retry for `5xx`/`429`/MaaS `400001`,
+in-band error frames, and finish-reason injection on a truncated stream.
+
+Only add these if the gateway misbehaves further: SSE chunk schema validation,
+mid-stream continuation after a dropped connection, buffer-until-complete mode,
 tool-call text repair, and keepalive comments while a request is queued.
 
 ## License

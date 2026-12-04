@@ -146,6 +146,7 @@ const PRICING_DEFAULT = {
   "gpt-5.6-luna": { in: 0.20, out: 1.20, cached: 0.02 },
   "gpt-5.6-terra": { in: 2.00, out: 12.00, cached: 0.20 },
   "gpt-6-luna": { in: 0.10, out: 0.50, cached: 0.01 },
+  "grok-4.7": { in: 2.00, out: 6.00, cached: 0.50 },
   "inkling-2-small": { in: 0.15, out: 0.50, cached: 0.03 },
   // --- non-chat endpoints: no catalog rate, billed by request, so $0 ---
   "dots-ocr": { in: 0, out: 0, cached: 0 },
@@ -230,6 +231,10 @@ function recordCost(r) {
 const MAX_429_RETRIES = 6;
 // Retries for transient 5xx (502/503/504/520/522/524) before giving up.
 const MAX_5XX_RETRIES = 5;
+// A gateway MaaS 400001 is a transient gateway-side rejection, not a bad
+// request. It gets its own, shorter ceiling because the user is waiting on a
+// live turn: absorb a burst of them quickly, then give up rather than hanging.
+const MAX_MAAS_RETRY_MS = 60000;
 // Wall-clock ceiling for 429 waits on a single request.
 const RATE_LIMIT_BUDGET_MS = Number(process.env.FASFAS_PROXY_RL_BUDGET_MS) || 10 * 60 * 1000;
 // Never trust a retry-after beyond this; a stuck upstream must not park a turn.
@@ -1901,22 +1906,29 @@ async function handle(req, res) {
         continue;
       }
       if (result.serverError) {
-        // 5xx from the gateway or its CDN. Usually transient; retry the same
-        // body with backoff, and record it per session for the UI. A stream
-        // error (upstream_rejected_request) is NOT transient: the provider
-        // refused the body, and the same body will be refused again, so it is
-        // forwarded after the first attempt.
+        // 5xx from the gateway or its CDN, a stream error frame, or a MaaS
+        // 400001: all transient here, so retry the same body with backoff and
+        // record it per session for the UI. A provider refusal of the body itself
+        // (an explicit "upstream_rejected_request" on a well-formed body) is not,
+        // and is forwarded after the first attempt.
         const attemptNo = (serverAttempts += 1);
         PROXY_STATE.retries5xx = (PROXY_STATE.retries5xx || 0) + 1;
         noteSessionRetry(sessionId, result.status, model);
-        const refused = result.text?.includes("upstream_rejected_request") || result.text?.includes("Provider returned error");
-        if (attemptNo > MAX_5XX_RETRIES || refused || Date.now() - budgetStart > RATE_LIMIT_BUDGET_MS) {
+        const text = String(result.text || "");
+        const refused = /upstream_rejected_request/.test(text) && !/internal MaaS component/i.test(text);
+        const maas = /\[400001\]|internal MaaS component/i.test(text);
+        const budget = maas || result.status === 400 ? MAX_MAAS_RETRY_MS : RATE_LIMIT_BUDGET_MS;
+        if (attemptNo > MAX_5XX_RETRIES || refused || Date.now() - budgetStart > budget) {
           log(`upstream ${result.status} for ${model} after ${attemptNo - 1} retries${refused ? " (provider refused the body)" : ""}; forwarding it (${body.length} bytes)`);
           clearSessionRetry(sessionId);
           return sendJson(res, result.status, result.text);
         }
-        const wait = Math.min(500 * 2 ** (attemptNo - 1), 15000);
-        log(`upstream ${result.status} for ${model} (${body.length} bytes); retrying in ${wait / 1000}s (attempt ${attemptNo}/${MAX_5XX_RETRIES})`);
+        // MaaS 400001s clear quickly, so keep their backoff short: the user is
+        // waiting on a live turn, and a long wait is worse than one more attempt.
+        const wait = maas || result.status === 400
+          ? Math.min(250 * 2 ** Math.min(attemptNo - 1, 4), 4000)
+          : Math.min(500 * 2 ** (attemptNo - 1), 15000);
+        log(`upstream ${result.status} for ${model}${maas ? " (MaaS)" : ""} (${body.length} bytes); retrying in ${wait / 1000}s (attempt ${attemptNo}/${MAX_5XX_RETRIES})`);
         await sleep(wait);
         continue;
       }
@@ -2014,7 +2026,17 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
             const errText = text.replace(/\s+/g, " ").slice(0, 400);
             log(`res 200 (stream error) model=${model || "-"} :: ${errText}`);
             if (!res.headersSent) {
-              if (isChat && opts.retry5xx) return finish({ serverError: true, status: 502, headers: rawRes.headers, text: errText });
+              // A mid-stream 400001 from the MaaS layer is transient like the
+              // rest: retry the same body instead of surfacing a dead turn.
+              if (isChat && opts.retry5xx) {
+                return finish({
+                  serverError: true,
+                  status: 502,
+                  maas: /\[400001\]|internal MaaS component/i.test(errText),
+                  headers: rawRes.headers,
+                  text: errText,
+                });
+              }
               res.writeHead(502, { "content-type": "text/plain" });
               res.end(`fasfas-proxy: upstream stream error: ${errText}\n`);
               return finish({ done: true });
@@ -2065,6 +2087,13 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
             if (status === 429 && isChat && model) return finish({ retry: true, status, headers: rawRes.headers, text });
             // Transient 5xx: let the caller retry the same body.
             if (status >= 500 && isChat && opts.retry5xx) return finish({ serverError: true, status, headers: rawRes.headers, text });
+            // The gateway's MaaS layer sometimes rejects a perfectly valid body
+            // with a 400001. Treat it as transient and retry, the same way a 5xx
+            // is, so it never reaches the client as a dead turn.
+            if (status === 400 && isChat && /\[400001\]|internal MaaS component/i.test(text)) {
+              log(`upstream MaaS rejection for ${model}; treating as transient and retrying`);
+              return finish({ serverError: true, status: 400, maas: true, headers: rawRes.headers, text });
+            }
             // The upstream refused a request that carries images: let the caller
             // retry once with the images captioned instead of failing the turn.
             if (status === 400 && opts.imageFallback) return finish({ visionFallback: true, status, text });
@@ -2082,9 +2111,29 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
       }
 
       log(`res ${status} model=${model || "-"} ct=${hdrs["content-type"] || "-"}`);
+      let sawFinish = false;
       if (sse) {
         // SSE: release held first chunk at end if the error check never ran
-        upRes.on("end", () => { releaseHeld(); finish({ done: true, status, bytes: respBytes, tail, timing: timing2() }); });
+        upRes.on("data", (c) => {
+          // Some gateways drop the final frame on a long turn; the client then
+          // fails with "stream ended without finish_reason". Watch for the marker
+          // and supply one ourselves when it is missing.
+          if (/"finish_reason"\s*:\s*"(?:stop|length|tool_calls|content_filter|end_turn|max_tokens|function_call|tool_use)"/.test(c.toString("utf8"))) sawFinish = true;
+        });
+        upRes.on("end", () => {
+          releaseHeld();
+          // A stream that produced content but no finish_reason: give the client
+          // one, so it accepts the turn instead of failing it.
+          if (!sawFinish && holdDone && !res.writableEnded && !/\[DONE\]/.test(tail)) {
+            if (/"content"\s*:/.test(tail) || /"delta"\s*:/.test(tail)) {
+              log(`stream ended without finish_reason for ${model}; supplying one`);
+              try {
+                res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+              } catch {}
+            }
+          }
+          finish({ done: true, status, bytes: respBytes, tail, timing: timing2() });
+        });
         upRes.on("error", () => { try { res.end(); } catch {} finish({ done: true, status, bytes: respBytes, tail, timing: timing2() }); });
       } else {
         res.writeHead(status, hdrs);
@@ -2229,6 +2278,7 @@ const CONTEXT_WINDOWS = {
   "gpt-5.6-luna": 272000,
   "gpt-5.6-terra": 272000,
   "gpt-6-luna": 272000,
+  "grok-4.7": 500000,
   "inkling-2-small": 128000,
 };
 

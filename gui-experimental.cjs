@@ -90,6 +90,11 @@ const MODEL_NAMES = {
   "gemini-4hy": "Gemini 4 Hydrogen",
   "mai-image-2.6-flash": "MAI Image 2.6 Flash",
   "mai-image-2.6": "MAI Image 2.6",
+  "gpt-5.6-luna": "GPT 5.6 Luna",
+  "gpt-5.6-terra": "GPT 5.6 Terra",
+  "gpt-6-luna": "GPT 6 Luna",
+  "grok-4.7": "Grok 4.7",
+  "inkling-2-small": "Inkling 2 Small",
 };
 const displayModel = (id) => MODEL_NAMES[id] || String(id || "");
 // Shown in place of a saved key. The real value is only fetched on Show.
@@ -200,7 +205,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     "width:100%;max-width:100%;min-width:0",
     "display:flex",
     "flex-direction:column",
-    "gap:10px",
+    "gap:8px",
     // The app disables selection on chrome-like surfaces; keep the numbers
     // copyable with the mouse.
     "user-select:text",
@@ -212,19 +217,20 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   style.textContent = `
     .fasfas-panel > * { min-inline-size:0; }
     .fasfas-panel .fasfas-table-scroll { overflow-x:auto; flex:none; }
-    .fasfas-panel .fasfas-rate-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:6px 14px; }
-    .fasfas-panel .fasfas-rate { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:3px 6px; }
-    .fasfas-panel .fasfas-rate span:last-of-type { text-align:end; font-variant-numeric:tabular-nums; }
-    .fasfas-panel .fasfas-bar { height:4px; border-radius:2px; background:rgba(127,127,127,.15); overflow:hidden; }
-    .fasfas-panel .fasfas-bar > i { display:block; height:100%; border-radius:2px; background:currentColor; opacity:.35; }
-    .fasfas-panel .fasfas-more-cols { display:none; }
-    @container fasfas-panel (max-width:640px) {
-      .fasfas-panel .fasfas-models:not([data-full]) :is(td,th):is(:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10)) { display:none; }
-      .fasfas-panel .fasfas-models:not([data-full]) table { table-layout:fixed; }
-      .fasfas-panel .fasfas-models:not([data-full]) :is(td,th):first-child { width:45%; }
-      .fasfas-panel .fasfas-models:not([data-full]) :is(td,th) { overflow:hidden; text-overflow:ellipsis; }
-      .fasfas-panel .fasfas-more-cols { display:inline-flex; align-self:flex-start; }
-    }
+    .fasfas-panel .fasfas-models:not([data-full]) :is(td,th):is(:nth-child(3),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9)) { display:none; }
+    .fasfas-panel .fasfas-models:not([data-full]) table { table-layout:fixed; }
+    .fasfas-panel .fasfas-models:not([data-full]) :is(td,th):first-child { width:55%; }
+    .fasfas-panel .fasfas-models:not([data-full]) :is(td,th) { overflow:hidden; text-overflow:ellipsis; }
+    .fasfas-panel .fasfas-rate-section { border-bottom:1px solid rgba(127,127,127,.2); padding-bottom:8px; margin-bottom:4px; }
+    .fasfas-panel .fasfas-rate-label { font-weight:600; font-size:11px; margin-bottom:6px; }
+    .fasfas-panel .fasfas-rate-row { display:grid; grid-template-columns:1fr 1fr; gap:0 24px; }
+    .fasfas-panel .fasfas-rate-cell { display:flex; align-items:baseline; justify-content:space-between; border-bottom:1px solid rgba(127,127,127,.25); padding-bottom:3px; }
+    .fasfas-panel .fasfas-rate-cell span:first-of-type { font-weight:600; }
+    .fasfas-panel .fasfas-rate-cell span:last-of-type { font-variant-numeric:tabular-nums; }
+    .fasfas-panel .fasfas-unused { margin-top:4px; }
+    .fasfas-panel .fasfas-unused summary { cursor:pointer; font-size:11px; opacity:.6; user-select:none; }
+    .fasfas-panel .fasfas-unused-list { max-block-size:calc(7 * 1.8em); overflow-y:auto; list-style:none; margin:4px 0 0; padding:0; }
+    .fasfas-panel .fasfas-unused-list li { display:flex; justify-content:space-between; padding:2px 0; font-size:11px; }
   `;
   root.appendChild(style);
 
@@ -234,8 +240,12 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
 
   const heading = document.createElement("div");
   heading.textContent = headingText || "Usage";
-  heading.style.cssText = "font-weight:650;font-size:13px;margin-right:auto;letter-spacing:.01em";
+  heading.style.cssText = "font-weight:650;font-size:13px;letter-spacing:.01em";
   head.appendChild(heading);
+  const pacingLabel = document.createElement("span");
+  pacingLabel.style.cssText = "flex:1 1 6rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;opacity:.5";
+  pacingLabel.textContent = "";
+  head.appendChild(pacingLabel);
 
   let win = "24u";
   const buttons = {};
@@ -247,15 +257,14 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     if (w === "24h") b.title = "Last 24 hours";
     b.className = "fasfas-range";
     b.style.cssText = [
-      "padding:2px 10px",
-      "border-radius:999px",
-      "border:1px solid rgba(127,127,127,.3)",
+      "padding:3px 6px",
+      "border:0",
+      "border-bottom:2px solid transparent",
       "background:transparent",
       "color:inherit",
       "cursor:pointer",
       "font:inherit",
       "line-height:1.5",
-      "transition:background .12s, opacity .12s",
     ].join(";");
     b.onclick = () => { win = w; paint(); };
     buttons[w] = b;
@@ -317,13 +326,25 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   head.appendChild(refreshBtn);
   root.appendChild(head);
 
+  // ---- live rate limits ----
+  const rateSection = document.createElement("div");
+  rateSection.className = "fasfas-rate-section";
+  const rateLabel = document.createElement("div");
+  rateLabel.className = "fasfas-rate-label";
+  rateLabel.textContent = "Live rate limits";
+  rateSection.appendChild(rateLabel);
+  const rateRow = document.createElement("div");
+  rateRow.className = "fasfas-rate-row";
+  rateSection.appendChild(rateRow);
+  root.appendChild(rateSection);
+
   // ---- summary cards ------------------------------------------------------
   const cards = document.createElement("div");
   cards.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px";
   root.appendChild(cards);
 
   const cardValues = {};
-  for (const [key, label] of [["requests", "Requests"], ["input", "Input"], ["output", "Output"], ["cost", "Cost"]]) {
+  for (const [key, label] of [["requests", "Requests"], ["uncachedInput", "Uncached Input"], ["cachedInput", "Cached Input"], ["output", "Output"], ["cost", "Cost"]]) {
     const card = document.createElement("div");
     card.style.cssText = [
       "padding:9px 11px",
@@ -350,17 +371,26 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   const modelScroll = document.createElement("div");
   modelScroll.className = "fasfas-models fasfas-table-scroll";
   modelScroll.appendChild(table);
+  const unused = document.createElement("details");
+  unused.className = "fasfas-unused";
+  const unusedSummary = document.createElement("summary");
+  unusedSummary.textContent = "Unused models";
+  const unusedList = document.createElement("ul");
+  unusedList.className = "fasfas-unused-list";
+  unused.append(unusedSummary, unusedList);
+
   const columnsBtn = document.createElement("button");
   columnsBtn.className = "fasfas-range fasfas-more-cols";
   columnsBtn.type = "button";
   columnsBtn.textContent = "Show all columns";
+  columnsBtn.style.cssText = "border:0;background:transparent;color:inherit;font:inherit;font-size:12px;opacity:.7;cursor:pointer;padding:2px 0;align-self:flex-start";
   columnsBtn.setAttribute("aria-expanded", "false");
   columnsBtn.onclick = () => {
     const full = modelScroll.toggleAttribute("data-full");
     columnsBtn.textContent = full ? "Show fewer columns" : "Show all columns";
     columnsBtn.setAttribute("aria-expanded", String(full));
   };
-  root.append(modelScroll, columnsBtn);
+  root.append(modelScroll, unused, columnsBtn);
 
   const footer = document.createElement("div");
   footer.style.cssText = "margin-top:auto;padding-top:6px;opacity:.5;font-size:11px";
@@ -511,7 +541,9 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   const pingOut = document.createElement("div");
   pingOut.style.cssText = "overflow:auto;font-variant-numeric:tabular-nums";
   pingBox.appendChild(pingOut);
-  root.appendChild(pingBox);
+  // Ping and Keys sit above the footer, which is pinned to the bottom by
+  // `margin-top:auto`. Appending them after it used to drop them below it.
+  root.insertBefore(pingBox, footer);
 
   let pingText = "";
   // A monospace table inside a code block: Discord keeps the padding, so the
@@ -656,7 +688,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   keyNote.style.cssText = "opacity:.5;font-size:11px";
   keyNote.textContent = "saved to keys.json - each session sticks to one key";
   keyBox.appendChild(keyNote);
-  root.appendChild(keyBox);
+  root.insertBefore(keyBox, footer);
 
   function paintKeysOpen() {
     keyHead.textContent = `${keysOpen ? "▾" : "▸"} Keys` + (keys.length ? ` · ${keys.length}` : "");
@@ -929,9 +961,8 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
 
   function paint() {
     for (const [k, b] of Object.entries(buttons)) {
-      b.style.background = k === win ? "rgba(127,127,127,.22)" : "transparent";
+      b.style.borderBottomColor = k === win ? "currentColor" : "transparent";
       b.style.fontWeight = k === win ? "650" : "400";
-      b.style.opacity = k === win ? "1" : ".6";
     }
 
     table.textContent = "";
@@ -949,6 +980,10 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       return;
     }
 
+    const busyModel = Object.entries(slots).find(([, s]) => s.max > 0 && s.used >= s.max);
+    pacingLabel.textContent = busyModel
+      ? "Waiting for " + (displayModel(busModel[0]) || busyModel[0])
+      : "No pacing delay";
     renderKeyFilter();
     // "all keys" is the combined window; a key shows only what ran on that key.
     const perKey = keyView !== "all" && data.perKey && data.perKey[win] && data.perKey[win][keyView];
@@ -958,9 +993,39 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     if (!w) { footer.textContent = "no data yet for " + win; return; }
 
     cardValues.requests.textContent = String(w.requests);
-    cardValues.input.textContent = fmt(w.input);
+    if (cardValues.uncachedInput) cardValues.uncachedInput.textContent = fmt(w.input - (w.cached || 0));
+    if (cardValues.cachedInput) cardValues.cachedInput.textContent = fmt(w.cached || 0);
     cardValues.output.textContent = fmt(w.output);
     cardValues.cost.textContent = money(w.cost);
+
+    // Live rate limits: the busiest model's request and token windows, across
+    // all keys. (Each model has its own cap; the fullest one is the one that
+    // throttles next.)
+    const busiest = Object.entries(slots)
+      .filter(([, s]) => s.max > 0)
+      .sort((a, b) => (b[1].used / b[1].max) - (a[1].used / a[1].max))[0];
+    const busiestTok = Object.entries(slots)
+      .filter(([, s]) => s.tokenMax > 0)
+      .sort((a, b) => ((b[1].tokensUsed || 0) / b[1].tokenMax) - ((a[1].tokensUsed || 0) / a[1].tokenMax))[0];
+    const mk = (label, val, sub) => {
+      const cell = document.createElement("div");
+      cell.className = "fasfas-rate-cell";
+      const l = document.createElement("span");
+      l.textContent = label;
+      if (sub) l.title = sub;
+      const v = document.createElement("span");
+      v.textContent = val;
+      cell.append(l, v);
+      return cell;
+    };
+    rateRow.replaceChildren(
+      busiest
+        ? mk("RPM", busiest[1].used + " / " + busiest[1].max, busiest[0])
+        : mk("RPM", "0 / –"),
+      busiestTok
+        ? mk("TPM", fmt(busiestTok[1].tokensUsed || 0) + " / " + fmt(busiestTok[1].tokenMax), busiestTok[0])
+        : mk("TPM", "0 / –"),
+    );
 
     const thead = document.createElement("thead");
     const hr = document.createElement("tr");
@@ -1017,51 +1082,33 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     tfoot.appendChild(tr);
     if (rows.length > 1) table.appendChild(tfoot);
 
+    const usedNames = new Set(rows.map(([n]) => n));
+    const unusedNames = [...(offered || [])].filter((n) => !usedNames.has(n)).sort();
+    unusedSummary.textContent = `Unused models (${unusedNames.length})`;
+    unused.hidden = unusedNames.length === 0;
+    const sig = unusedNames.join(",");
+    if (sig !== unusedSig) {
+      unusedSig = sig;
+      unusedList.replaceChildren(...unusedNames.map((n) => {
+        const li = document.createElement("li");
+        const nm = document.createElement("span");
+        nm.textContent = displayModel(n) || n;
+        nm.title = n;
+        nm.className = "fasfas-unused-name";
+        const c = document.createElement("span");
+        c.textContent = "0 requests";
+        li.append(nm, c);
+        return li;
+      }));
+    }
+
     footer.textContent =
       `auto ${Math.round(refreshMs / 1000)}s · updated ${new Date(data.updated || Date.now()).toLocaleTimeString()}` +
       (w.seeded ? ` · ${w.seeded} imported` : "");
-    renderRates();
-  }
-
-  // ---- rate meters: per-model RPM and TPM bars from /status ----
-  const rateBox = document.createElement("div");
-  rateBox.className = "fasfas-rate-grid";
-  root.appendChild(rateBox);
-  function renderRates() {
-    const list = Object.entries(slots)
-      .filter(([, s]) => s.max > 0 || s.tokenMax > 0)
-      .sort((a, b) => (b[1].used / (b[1].max || 1)) - (a[1].used / (a[1].max || 1)));
-    rateBox.replaceChildren(...list.map(([name, s]) => {
-      const cell = document.createElement("div");
-      cell.className = "fasfas-rate";
-      const label = document.createElement("span");
-      label.textContent = displayModel(name) || name;
-      label.title = name;
-      label.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600";
-      const val = document.createElement("span");
-      const rpm = s.max ? `${s.used}/${s.max}` : "–";
-      const tpm = s.tokenMax ? `${fmt(s.tokensUsed || 0)}/${fmt(s.tokenMax)}` : "";
-      val.textContent = rpm + (tpm ? " · " + tpm : "");
-      const bar = document.createElement("div");
-      bar.className = "fasfas-bar";
-      const fill = document.createElement("i");
-      const pct = s.max ? Math.min(100, ((s.used / s.max) * 100)) : 0;
-      fill.style.width = pct.toFixed(1) + "%";
-      if (pct >= 100) fill.style.opacity = ".9";
-      bar.appendChild(fill);
-      const bar2 = document.createElement("div");
-      bar2.className = "fasfas-bar";
-      const fill2 = document.createElement("i");
-      const pct2 = s.tokenMax ? Math.min(100, ((s.tokensUsed || 0) / s.tokenMax) * 100) : 0;
-      fill2.style.width = pct2.toFixed(1) + "%";
-      if (pct2 >= 100) fill2.style.opacity = ".9";
-      bar2.appendChild(fill2);
-      cell.append(label, val, bar, bar2);
-      return cell;
-    }));
   }
 
   const born = Date.now();
+  let unusedSig = "";
   let detachedSince = 0;
   // Skip fetching/painting into a detached DOM, but never permanently stop the
   // timer over it: the panel registration sets mobile.cached, so OpenCode keeps

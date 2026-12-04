@@ -33,6 +33,7 @@ const seen = [];            // { path, auth, body }
 let limitedHits = 0;
 let visionHits = 0;
 let fivexxHits = 0;
+let maasHits = 0;
 
 const mock = createServer((req, res) => {
   const chunks = [];
@@ -66,6 +67,23 @@ const mock = createServer((req, res) => {
         res.writeHead(502, { "content-type": "text/plain" });
         return res.end("error code: 502");
       }
+    }
+
+    if (req.url === "/v1/chat/completions" && body.model === "mock-maas") {
+      maasHits++;
+      if (maasHits <= 1) {
+        res.writeHead(400, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "[400001] The request is invalid: the request was rejected by an internal MaaS component" } }));
+      }
+    }
+
+    if (req.url === "/v1/chat/completions" && body.model === "mock-nofinish") {
+      // A stream that ends after real content without finish_reason or [DONE]:
+      // the client would fail with "stream ended without finish_reason".
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"half"}}]}\n\n`);
+      res.write(`data: {"choices":[{"index":0,"delta":{"content":" an answer"}}]}\n\n`);
+      return res.end();
     }
 
     if (req.url === "/v1/chat/completions" && body.model === "mock-429") {
@@ -266,6 +284,25 @@ log("\n429 absorption (2 x 429 then 200)");
   ok("upstream was retried", limitedHits - before === 3, `hits ${limitedHits - before}`);
 }
 
+log("\nMaaS 400001 is retried, not forwarded");
+{
+  const before = maasHits;
+  const r = await chat("mock-maas");
+  const j = await r.json();
+  ok("client sees 200", r.status === 200, `status ${r.status}`);
+  ok("client sees a real answer", j.choices?.[0]?.message?.content === "echo:mock-maas");
+  ok("upstream was retried after the MaaS rejection", maasHits - before === 2, `hits ${maasHits - before}`);
+}
+
+log("\na stream without finish_reason gets one from the proxy");
+{
+  const r = await chat("mock-nofinish", { stream: true });
+  const text = await r.text();
+  ok("client sees 200", r.status === 200, `status ${r.status}`);
+  ok("content came through", text.includes("an answer"), text.slice(0, 120));
+  ok("a finish_reason was supplied", /"finish_reason"\s*:\s*"stop"/.test(text), text.slice(-160));
+}
+
 log("\nvision handoff (text-only target)");
 {
   const before = visionHits;
@@ -281,7 +318,9 @@ log("\nvision handoff (text-only target)");
   });
   ok("status 200", r.status === 200);
   const target = [...seen].reverse().find((s) => s.body.model === "mock-textonly");
-  const parts = target?.body?.messages?.[0]?.content || [];
+  // The proxy prepends its own system message, so the request is not at index 0.
+  const msgs = target?.body?.messages || [];
+  const parts = msgs.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
   ok("no image part reached the target", !parts.some((p) => p.type === "image_url"));
   ok("caption replaced the image", parts.some((p) => typeof p.text === "string" && p.text.includes("TEST")), JSON.stringify(parts));
   ok("vision model was called", visionHits - before === 1, `hits ${visionHits - before}`);
@@ -330,7 +369,8 @@ log("\ncompaction: blocked finish hands off to the fallback model");
   ok("original model was tried", calls.some((c) => c.body.model === "mock-compact"));
   ok("fallback model was tried", calls.some((c) => c.body.model === "mock-handoff"));
   const fallback = calls.find((c) => c.body.model === "mock-handoff");
-  ok("handoff body kept the messages", (fallback?.body?.messages?.[0]?.content || "").includes("Summarise the following"));
+  // The proxy prepends its own system message, so the session is not at index 0.
+  ok("handoff body kept the messages", (fallback?.body?.messages || []).some((m) => typeof m.content === "string" && m.content.includes("Summarise the following")));
 
   const st = await (await fetch(`${base}/status`)).json();
   ok("status counts the handoff", st.compaction?.handoffs >= 1, JSON.stringify(st.compaction));
@@ -458,7 +498,8 @@ log("\nnative images are not captioned by default");
   const r = await withImage("mock-native");
   const j = await r.json();
   const call = seen.slice(before).find((c) => c.body.model === "mock-native");
-  const parts = call?.body?.messages?.[0]?.content || [];
+  // The proxy prepends its own system message, so the request is not at index 0.
+  const parts = (call?.body?.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : []));
   ok("request succeeded", r.status === 200 && j.choices?.[0]?.message?.content === "echo:mock-native");
   ok("image reached the model untouched", parts.some((p) => p.type === "image_url" && p.image_url?.url === IMG), JSON.stringify(parts).slice(0, 160));
   ok("no caption was generated", visionHits === visionBefore, `vision hits ${visionHits - visionBefore}`);
