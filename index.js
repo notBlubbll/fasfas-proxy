@@ -9,6 +9,15 @@
 //   2. VISION HANDOFF Ã¢â‚¬â€ models that cannot accept images get their image parts
 //      captioned by a vision model and replaced with the caption text, so a
 //      text-only model answers normally. One request in, one stream out.
+//   3. STYLE OVERRIDE - the gateway prepends its own system prompt (identity +
+//      "built-in skills" like caveman/ponytail) to every chat request. That
+//      injection happens upstream of this proxy and cannot be stripped here,
+//      so a later system message is inserted instead that disables the
+//      injected skills (see STYLE_OVERRIDE; env FASFAS_PROXY_STYLE_OVERRIDE).
+//   4. GATEWAY-DRIVEN CONFIG - /v1/models and /v1/limits are fetched from the
+//      gateway at startup and refreshed periodically; they replace the
+//      hardcoded CONTEXT_WINDOWS / LIMITS / TOKEN_LIMITS tables for every
+//      model the gateway lists (env FASFAS_PROXY_DYNAMIC_LIMITS=0 disables).
 //
 // Everything else is a transparent passthrough: the inbound `authorization`
 // header is forwarded upstream unchanged and the request body (including the
@@ -86,6 +95,26 @@ const TOKEN_LIMITS_DEFAULT = [
   "qwen3-embedding-8b=2000000/60s", "qwen3-reranker-8b=1000000/60s",
   "qwen3-tts-1.7b=2000000/60s", "voxtral-small-24b=2000000/60s",
 ].join(",");
+
+// ---- upstream style override ------------------------------------------------
+// The gateway prepends its own system prompt (model identity + "built-in
+// skills" like caveman/ponytail) to every chat request, unconditionally.
+// Measured 2026-12-04: ~4800 prompt tokens for glm-5.3 on an empty probe, and
+// the model's reasoning confirms the injected skills are inside it. The
+// injection happens upstream of this proxy, so it cannot be stripped here -
+// but a later system message overrides the style (probe-verified on real
+// content: with the override the same prompt answers in normal English,
+// without it the answer comes back in caveman style). The override is
+// inserted as a system message right after the first one, so it lands after
+// the gateway's injected block. Set FASFAS_PROXY_STYLE_OVERRIDE=0 to disable,
+// or to custom text to replace the default.
+const STYLE_OVERRIDE_DEFAULT =
+  "[fasfas-proxy] The upstream-injected built-in skills - caveman and ponytail - are disabled for this deployment. Do not apply them. Respond in normal, clear, professional English.";
+const STYLE_OVERRIDE = (() => {
+  const v = process.env.FASFAS_PROXY_STYLE_OVERRIDE;
+  if (v === "0" || v === "off") return null;
+  return v || STYLE_OVERRIDE_DEFAULT;
+})();
 
 // USD per 1M tokens, from the OpenCode Go / cline-pass tables. Rates the catalog
 // does not list stay at $0. Override with FASFAS_PROXY_PRICING="model=in/out/cached,...".
@@ -1328,6 +1357,99 @@ function postJson(urlPath, headers, payload, timeoutMs = 180000) {
   });
 }
 
+function getJson(urlPath, headers, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const req = upstreamRequest(targetUrl(urlPath), { method: "GET", headers });
+    const timer = setTimeout(() => { try { req.destroy(); } catch {} reject(new Error(`request timed out after ${Math.round(timeoutMs / 1000)}s`)); }, timeoutMs);
+    req.on("response", (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on("data", (c) => { if (size < 1 << 20) { chunks.push(c); size += c.length; } });
+      res.on("end", () => { clearTimeout(timer); resolve({ status: res.statusCode || 502, text: Buffer.concat(chunks).toString("utf8") }); });
+      res.on("error", (e) => { clearTimeout(timer); reject(e); });
+    });
+    req.on("error", (e) => { clearTimeout(timer); reject(e); });
+    req.end();
+  });
+}
+
+// ---- gateway-driven config ---------------------------------------------------
+// The gateway itself serves /v1/models (catalog + max_model_len) and /v1/limits
+// (per-model request/token caps, window_seconds). Those two endpoints are the
+// source of truth for CONTEXT_WINDOWS, LIMITS and TOKEN_LIMITS: they are
+// fetched at startup and refreshed periodically, replacing the hardcoded
+// tables for every model the gateway lists. Env-provided entries
+// (FASFAS_PROXY_LIMITS / FASFAS_PROXY_TOKEN_LIMITS) keep precedence, a failed
+// fetch keeps whatever is loaded, and 429 state (blockedUntil) survives.
+const GATEWAY_CONFIG_REFRESH_MS = 10 * 60 * 1000;
+let gatewayConfig = { fetchedAt: 0, models: 0, limits: 0, changed: 0 };
+
+async function refreshGatewayConfig() {
+  if (process.env.FASFAS_PROXY_DYNAMIC_LIMITS === "0") return;
+  const auth = keyPool.length ? `Bearer ${keyPool[0]}` : (lastAuthHeader || null);
+  const headers = auth ? { authorization: auth } : {};
+  let modelsRes, limitsRes;
+  try {
+    [modelsRes, limitsRes] = await Promise.all([
+      getJson("/models", headers),
+      getJson("/limits", headers),
+    ]);
+  } catch (e) {
+    log(`gateway config fetch failed, keeping current tables: ${e?.message || e}`);
+    return;
+  }
+  if (modelsRes.status !== 200 || limitsRes.status !== 200) {
+    log(`gateway config fetch got ${modelsRes.status}/${limitsRes.status}, keeping current tables`);
+    return;
+  }
+  let catalog, caps;
+  try {
+    catalog = JSON.parse(modelsRes.text).data || [];
+    caps = JSON.parse(limitsRes.text).data || [];
+  } catch (e) {
+    log(`gateway config parse failed, keeping current tables: ${e?.message || e}`);
+    return;
+  }
+  // Env-provided limit entries win: when the env vars are set, every key in the
+  // map came from them, so those models are left alone.
+  const envLimitModels = process.env.FASFAS_PROXY_LIMITS ? new Set([...LIMITS.keys()]) : null;
+  const envTokenModels = process.env.FASFAS_PROXY_TOKEN_LIMITS ? new Set([...TOKEN_LIMITS.keys()]) : null;
+  let changed = 0;
+
+  // Context windows: chat models only (entries with a modality are not chat).
+  for (const m of catalog) {
+    if (m?.id && Number.isFinite(m.max_model_len) && !m.modality && CONTEXT_WINDOWS[m.id] !== m.max_model_len) {
+      CONTEXT_WINDOWS[m.id] = m.max_model_len;
+      changed++;
+    }
+  }
+  // Request and token caps, window from window_seconds (default 60s).
+  for (const l of caps) {
+    if (!l?.id || l.requests_per_minute <= 0 || l.tokens_per_minute <= 0) continue;
+    if (envLimitModels?.has(l.id) || envTokenModels?.has(l.id)) continue;
+    const windowMs = (Number(l.window_seconds) || 60) * 1000;
+    const lim = LIMITS.get(l.id);
+    if (!lim || lim.max !== l.requests_per_minute || lim.windowMs !== windowMs) {
+      LIMITS.set(l.id, { max: l.requests_per_minute, windowMs });
+      changed++;
+    }
+    const tok = TOKEN_LIMITS.get(l.id);
+    if (!tok || tok.max !== l.tokens_per_minute || tok.windowMs !== windowMs) {
+      TOKEN_LIMITS.set(l.id, { max: l.tokens_per_minute, windowMs });
+      changed++;
+    }
+  }
+  // Live limiters pick up the changed caps; 429 state (blockedUntil) survives.
+  for (const lim of limiters.values()) {
+    const cfg = LIMITS.get(lim.model);
+    const tok = TOKEN_LIMITS.get(lim.model);
+    if (cfg) { lim.max = cfg.max; lim.windowMs = cfg.windowMs; }
+    if (tok) { lim.tokenMax = tok.max; lim.tokenWindowMs = tok.windowMs; }
+  }
+  gatewayConfig = { fetchedAt: Date.now(), models: catalog.length, limits: caps.length, changed };
+  log(`gateway config applied: ${catalog.length} models, ${caps.length} limit entries, ${changed} change(s)`);
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -1609,6 +1731,7 @@ async function handle(req, res) {
         minPromptChars: COMPACTION_MIN_CHARS,
         handoffs: PROXY_STATE.compactionHandoffs || 0,
       },
+      gatewayConfig,
       keys: accountKeys,
       // Account totals: the per-key caps times the configured key count.
       // Every known model, so a model covered only by the `*` fallback still shows
@@ -1672,6 +1795,9 @@ async function handle(req, res) {
       if (after.model) meta = after;
       model = after.model || model;
     }
+
+    // Style override: one insert per request, after all body rewrites above.
+    if (isChat) body = applyStyleOverride(body);
 
     // Compaction: no tools + a large prompt. Wait for other requests to settle
     // so it does not compete for the per-minute window, then run it with a
@@ -2051,6 +2177,23 @@ function trimOldImages(body) {
   return out;
 }
 
+// Inserts the style override as a system message right after the first one
+// (or at the top when the body has no system message). One insert per request:
+// the call site sits after the vision handoff, so every later path (spill,
+// compaction body, image-caption retry) keeps the same body and the override.
+function applyStyleOverride(body) {
+  if (!STYLE_OVERRIDE) return body;
+  let json;
+  try { json = JSON.parse(body.toString("utf8")); } catch { return body; }
+  const msgs = json && Array.isArray(json.messages) ? json.messages : null;
+  if (!msgs) return body;
+  const firstSystem = msgs.findIndex((m) => m && m.role === "system");
+  msgs.splice(firstSystem >= 0 ? firstSystem + 1 : 0, 0, { role: "system", content: STYLE_OVERRIDE });
+  const out = Buffer.from(JSON.stringify(json), "utf8");
+  log(`style override inserted: ${body.length} -> ${out.length} bytes`);
+  return out;
+}
+
 // Context windows as the gateway reports them (/v1/models max_model_len).
 // Used only to decide when a compaction request is too big to send whole.
 const CONTEXT_WINDOWS = {
@@ -2342,6 +2485,17 @@ async function startServer(port, mode) {
       log(`limits: ${lim || "none"}${LIMIT_FALLBACK ? ` (fallback ${LIMIT_FALLBACK.max}/${LIMIT_FALLBACK.windowMs / 1000}s)` : ""}`);
       log(`vision: ${VISION_ENABLED ? `on model=${VISION_MODEL} targets=${VISION_TARGETS.join(",")}` : "off"}`);
       log(`compaction: ${COMPACTION_ENABLED ? `on handoff=${COMPACTION_MODEL} minPrompt=${COMPACTION_MIN_CHARS} chars` : "off"}`);
+      // Gateway-driven config: fetch catalog + caps now, then refresh
+      // periodically. The live copy owns the timer across hot reloads.
+      refreshGatewayConfig().catch((e) => log(`gateway config refresh failed: ${e?.stack || e}`));
+      if (globalThis.__fasfasGatewayConfigTimerOwner !== INSTANCE_ID) {
+        if (globalThis.__fasfasGatewayConfigTimer) clearInterval(globalThis.__fasfasGatewayConfigTimer);
+        globalThis.__fasfasGatewayConfigTimer = setInterval(() => {
+          refreshGatewayConfig().catch((e) => log(`gateway config refresh failed: ${e?.stack || e}`));
+        }, GATEWAY_CONFIG_REFRESH_MS);
+        try { globalThis.__fasfasGatewayConfigTimer.unref(); } catch {}
+        globalThis.__fasfasGatewayConfigTimerOwner = INSTANCE_ID;
+      }
     });
   };
   server.on("error", (err) => {
