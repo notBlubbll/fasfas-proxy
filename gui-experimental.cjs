@@ -196,15 +196,37 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     "height:100%",
     "overflow:auto",
     "box-sizing:border-box",
+    "container:fasfas-panel / inline-size",
+    "width:100%;max-width:100%;min-width:0",
     "display:flex",
     "flex-direction:column",
-    "gap:12px",
+    "gap:10px",
     // The app disables selection on chrome-like surfaces; keep the numbers
     // copyable with the mouse.
     "user-select:text",
     "-webkit-user-select:text",
     "cursor:auto",
   ].join(";");
+
+  const style = document.createElement("style");
+  style.textContent = `
+    .fasfas-panel > * { min-inline-size:0; }
+    .fasfas-panel .fasfas-table-scroll { overflow-x:auto; flex:none; }
+    .fasfas-panel .fasfas-rate-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:6px 14px; }
+    .fasfas-panel .fasfas-rate { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:3px 6px; }
+    .fasfas-panel .fasfas-rate span:last-of-type { text-align:end; font-variant-numeric:tabular-nums; }
+    .fasfas-panel .fasfas-bar { height:4px; border-radius:2px; background:rgba(127,127,127,.15); overflow:hidden; }
+    .fasfas-panel .fasfas-bar > i { display:block; height:100%; border-radius:2px; background:currentColor; opacity:.35; }
+    .fasfas-panel .fasfas-more-cols { display:none; }
+    @container fasfas-panel (max-width:640px) {
+      .fasfas-panel .fasfas-models:not([data-full]) :is(td,th):is(:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10)) { display:none; }
+      .fasfas-panel .fasfas-models:not([data-full]) table { table-layout:fixed; }
+      .fasfas-panel .fasfas-models:not([data-full]) :is(td,th):first-child { width:45%; }
+      .fasfas-panel .fasfas-models:not([data-full]) :is(td,th) { overflow:hidden; text-overflow:ellipsis; }
+      .fasfas-panel .fasfas-more-cols { display:inline-flex; align-self:flex-start; }
+    }
+  `;
+  root.appendChild(style);
 
   // ---- header -------------------------------------------------------------
   const head = document.createElement("div");
@@ -223,8 +245,9 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     b.textContent = w;
     if (w === "24u") b.title = "Since 00:00 UTC today";
     if (w === "24h") b.title = "Last 24 hours";
+    b.className = "fasfas-range";
     b.style.cssText = [
-      "padding:3px 9px",
+      "padding:2px 10px",
       "border-radius:999px",
       "border:1px solid rgba(127,127,127,.3)",
       "background:transparent",
@@ -232,7 +255,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
       "cursor:pointer",
       "font:inherit",
       "line-height:1.5",
-      "transition:background .12s",
+      "transition:background .12s, opacity .12s",
     ].join(";");
     b.onclick = () => { win = w; paint(); };
     buttons[w] = b;
@@ -324,7 +347,20 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   // ---- table --------------------------------------------------------------
   const table = document.createElement("table");
   table.style.cssText = "width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text";
-  root.appendChild(table);
+  const modelScroll = document.createElement("div");
+  modelScroll.className = "fasfas-models fasfas-table-scroll";
+  modelScroll.appendChild(table);
+  const columnsBtn = document.createElement("button");
+  columnsBtn.className = "fasfas-range fasfas-more-cols";
+  columnsBtn.type = "button";
+  columnsBtn.textContent = "Show all columns";
+  columnsBtn.setAttribute("aria-expanded", "false");
+  columnsBtn.onclick = () => {
+    const full = modelScroll.toggleAttribute("data-full");
+    columnsBtn.textContent = full ? "Show fewer columns" : "Show all columns";
+    columnsBtn.setAttribute("aria-expanded", String(full));
+  };
+  root.append(modelScroll, columnsBtn);
 
   const footer = document.createElement("div");
   footer.style.cssText = "margin-top:auto;padding-top:6px;opacity:.5;font-size:11px";
@@ -895,6 +931,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     for (const [k, b] of Object.entries(buttons)) {
       b.style.background = k === win ? "rgba(127,127,127,.22)" : "transparent";
       b.style.fontWeight = k === win ? "650" : "400";
+      b.style.opacity = k === win ? "1" : ".6";
     }
 
     table.textContent = "";
@@ -932,20 +969,14 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     table.appendChild(thead);
 
     const body = document.createElement("tbody");
-    // Every model the proxy knows a price for gets a row, so a model that has not
-    // been used in this window still shows up (with zeros) instead of being absent.
-    // Only models the proxy still offers get a row. A retired model (one the
-    // gateway no longer lists) has no price entry, so its history is not shown here.
+    // Only models with usage in this window get a row. Unused and retired models
+    // are hidden: the retired ones have no price entry, and the unused ones just
+    // add height.
     const offered = data.pricing ? new Set(Object.keys(data.pricing)) : null;
-    const models = {};
     const rowsSrc = keyView === "all" ? ((data.models && data.models[win]) || {}) : (perKey ? perKey.models : {});
-    for (const [name, m] of Object.entries(rowsSrc)) {
-      if (!offered || offered.has(name)) models[name] = m;
-    }
-    for (const name of offered || []) {
-      if (!models[name]) models[name] = { requests: 0, input: 0, output: 0, reasoning: 0, cost: 0 };
-    }
-    const rows = Object.entries(models).sort((a, b) => (b[1].cost || 0) - (a[1].cost || 0) || (b[1].output || 0) - (a[1].output || 0));
+    const rows = Object.entries(rowsSrc)
+      .filter(([name, m]) => m.requests > 0 && (!offered || offered.has(name)))
+      .sort((a, b) => (b[1].cost || 0) - (a[1].cost || 0) || (b[1].output || 0) - (a[1].output || 0));
     for (const [name, m] of rows) {
       const tr = document.createElement("tr");
       // Model cell tooltip: the API id plus the rates used for the cost column.
@@ -984,11 +1015,50 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     tr.appendChild(td(secs(w.avgMs), "right", { strong: true, last: true }));
     tr.appendChild(td(money(w.cost), "right", { strong: true, last: true }));
     tfoot.appendChild(tr);
-    table.appendChild(tfoot);
+    if (rows.length > 1) table.appendChild(tfoot);
 
     footer.textContent =
       `auto ${Math.round(refreshMs / 1000)}s · updated ${new Date(data.updated || Date.now()).toLocaleTimeString()}` +
       (w.seeded ? ` · ${w.seeded} imported` : "");
+    renderRates();
+  }
+
+  // ---- rate meters: per-model RPM and TPM bars from /status ----
+  const rateBox = document.createElement("div");
+  rateBox.className = "fasfas-rate-grid";
+  root.appendChild(rateBox);
+  function renderRates() {
+    const list = Object.entries(slots)
+      .filter(([, s]) => s.max > 0 || s.tokenMax > 0)
+      .sort((a, b) => (b[1].used / (b[1].max || 1)) - (a[1].used / (a[1].max || 1)));
+    rateBox.replaceChildren(...list.map(([name, s]) => {
+      const cell = document.createElement("div");
+      cell.className = "fasfas-rate";
+      const label = document.createElement("span");
+      label.textContent = displayModel(name) || name;
+      label.title = name;
+      label.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600";
+      const val = document.createElement("span");
+      const rpm = s.max ? `${s.used}/${s.max}` : "–";
+      const tpm = s.tokenMax ? `${fmt(s.tokensUsed || 0)}/${fmt(s.tokenMax)}` : "";
+      val.textContent = rpm + (tpm ? " · " + tpm : "");
+      const bar = document.createElement("div");
+      bar.className = "fasfas-bar";
+      const fill = document.createElement("i");
+      const pct = s.max ? Math.min(100, ((s.used / s.max) * 100)) : 0;
+      fill.style.width = pct.toFixed(1) + "%";
+      if (pct >= 100) fill.style.opacity = ".9";
+      bar.appendChild(fill);
+      const bar2 = document.createElement("div");
+      bar2.className = "fasfas-bar";
+      const fill2 = document.createElement("i");
+      const pct2 = s.tokenMax ? Math.min(100, ((s.tokensUsed || 0) / s.tokenMax) * 100) : 0;
+      fill2.style.width = pct2.toFixed(1) + "%";
+      if (pct2 >= 100) fill2.style.opacity = ".9";
+      bar2.appendChild(fill2);
+      cell.append(label, val, bar, bar2);
+      return cell;
+    }));
   }
 
   const born = Date.now();
