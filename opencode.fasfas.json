@@ -552,66 +552,6 @@
                         }
                     ]
                 },
-                "kimi-k3": {
-                    "name": "Kimi K3",
-                    "cost": {
-                        "input": 3,
-                        "output": 15,
-                        "cache": {
-                            "read": 0.3,
-                            "write": 0
-                        }
-                    },
-                    "capabilities": {
-                        "tools": true,
-                        "input": [
-                            "text",
-                            "image"
-                        ],
-                        "output": [
-                            "text"
-                        ]
-                    },
-                    "compatibility": {
-                        "reasoningField": "reasoning"
-                    },
-                    "limit": {
-                        "context": 1048576,
-                        "output": 65536
-                    },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ]
-                },
                 "qwen-3.8-27b-uncensored": {
                     "name": "Qwen 3.8 27B Uncensored",
                     "cost": {
@@ -1152,66 +1092,6 @@
                         }
                     ]
                 },
-                "inkling-2-small": {
-                    "name": "Inkling 2 Small",
-                    "cost": {
-                        "input": 0,
-                        "output": 0,
-                        "cache": {
-                            "read": 0,
-                            "write": 0
-                        }
-                    },
-                    "capabilities": {
-                        "tools": true,
-                        "input": [
-                            "text",
-                            "image"
-                        ],
-                        "output": [
-                            "text"
-                        ]
-                    },
-                    "compatibility": {
-                        "reasoningField": "reasoning"
-                    },
-                    "limit": {
-                        "context": 128000,
-                        "output": 65536
-                    },
-                    "variants": [
-                        {
-                            "id": "low",
-                            "settings": {
-                                "reasoningEffort": "low"
-                            }
-                        },
-                        {
-                            "id": "medium",
-                            "settings": {
-                                "reasoningEffort": "medium"
-                            }
-                        },
-                        {
-                            "id": "high",
-                            "settings": {
-                                "reasoningEffort": "high"
-                            }
-                        },
-                        {
-                            "id": "xhigh",
-                            "settings": {
-                                "reasoningEffort": "xhigh"
-                            }
-                        },
-                        {
-                            "id": "max",
-                            "settings": {
-                                "reasoningEffort": "max"
-                            }
-                        }
-                    ]
-                },
                 "dots-ocr": {
                     "name": "DOTS OCR",
                     "cost": {
@@ -1379,6 +1259,126 @@
                         "context": 32768,
                         "output": 32768
                     }
+                },
+                "grok-4.7": {
+                    "name": "Grok 4.7",
+                    "cost": {
+                        "input": 2,
+                        "output": 6,
+                        "cache": {
+                            "read": 0.5,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text",
+                            "image"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning_content"
+                    },
+                    "limit": {
+                        "context": 500000,
+                        "output": 65536
+                    },
+                    "variants": [
+                        {
+                            "id": "low",
+                            "settings": {
+                                "reasoningEffort": "low"
+                            }
+                        },
+                        {
+                            "id": "medium",
+                            "settings": {
+                                "reasoningEffort": "medium"
+                            }
+                        },
+                        {
+                            "id": "high",
+                            "settings": {
+                                "reasoningEffort": "high"
+                            }
+                        },
+                        {
+                            "id": "xhigh",
+                            "settings": {
+                                "reasoningEffort": "xhigh"
+                            }
+                        },
+                        {
+                            "id": "max",
+                            "settings": {
+                                "reasoningEffort": "max"
+                            }
+                        }
+                    ]
+                },
+                "qwen-4-35b-a3b": {
+                    "name": "Qwen 4 35B A3B",
+                    "cost": {
+                        "input": 0,
+                        "output": 0,
+                        "cache": {
+                            "read": 0,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text",
+                            "image"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning"
+                    },
+                    "limit": {
+                        "context": 1048576,
+                        "output": 65536
+                    },
+                    "variants": [
+                        {
+                            "id": "low",
+                            "settings": {
+                                "reasoningEffort": "low"
+                            }
+                        },
+                        {
+                            "id": "medium",
+                            "settings": {
+                                "reasoningEffort": "medium"
+                            }
+                        },
+                        {
+                            "id": "high",
+                            "settings": {
+                                "reasoningEffort": "high"
+                            }
+                        },
+                        {
+                            "id": "xhigh",
+                            "settings": {
+                                "reasoningEffort": "xhigh"
+                            }
+                        },
+                        {
+                            "id": "max",
+                            "settings": {
+                                "reasoningEffort": "max"
+                            }
+                        }
+                    ]
                 }
             }
         }

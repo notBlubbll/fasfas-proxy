@@ -37,24 +37,27 @@ Chat models live on the gateway (2026-12-04). Requests and tokens are **per key*
 | `amazon-ergo` | 1,048,576 | 65,536 | 20 | 10,000,000 |
 | `deepseek-v4.1-flash` | 200,000 | 65,536 | 20 | 10,000,000 |
 | `gemini-3.5-flash-lite` | 1,048,576 | 65,536 | 40 | 10,000,000 |
-| `gemini-4-hydrogen` | 1,048,576 | 65,536 | 40 | 10,000,000 |
 | `gemma-4-26b-a4b` | 256,144 | 65,536 | 20 | 10,000,000 |
 | `glm-5.2` | 1,048,576 | 65,536 | 20 | 10,000,000 |
 | `glm-5.3` | 1,048,576 | 65,536 | 20 | 10,000,000 |
 | `glm-5.3-flash` | 1,048,576 | 65,536 | 40 | 10,000,000 |
-| `kimi-k3` | 1,048,576 | 65,536 | 20 | 10,000,000 |
-| `kimi-k3.1-pro` | 1,048,576 | 65,536 | 20 | 10,000,000 |
-| `llama-3.3-70b` | 128,000 | 65,536 | 20 | 10,000,000 |
+| `grok-4.7` | 500,000 | 65,536 | 20 | 10,000,000 |
 | `mimo-v2.6-flash` | 200,000 | 65,536 | 20 | 10,000,000 |
 | `minimax-m3.1-flash` | 262,144 | 65,536 | 20 | 10,000,000 |
 | `mistral-small-3.1-24b` | 128,000 | 65,536 | 20 | 10,000,000 |
 | `qwen-3.8-27b` | 256,144 | 65,536 | 20 | 10,000,000 |
 | `qwen-3.8-27b-uncensored` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `qwen-4-35b-a3b` | 1,048,576 | 65,536 | 20 | 10,000,000 |
 | `stepfun-5` | 1,048,576 | 65,536 | 20 | 10,000,000 |
 | `stepfun-5-uncensored` | 1,048,576 | 65,536 | 20 | 10,000,000 |
 
-Every one of the above answered `Reply with exactly: ok` through the proxy on
-2026-12-04.
+Every one of the above answered through the proxy on 2026-12-04 (`grok-4.7` and
+`qwen-4-35b-a3b` joined the list that day, both also accepting an image part).
+`grok-4.7` streams its thinking as `reasoning_content`, not `reasoning`, so its
+config entry sets that field. `qwen-4-35b-a3b` has no published catalog rate
+(models.dev only lists `qwen4-max`, a different model), so it is priced at `0`
+rather than guessed — override it with `FASFAS_PROXY_PRICING` if you care about
+the number.
 
 Six more chat models are listed by the gateway but do not answer right now, so
 they stay out of the config: `claude-opus-5-5` (429, the gateway gives it a
@@ -147,6 +150,10 @@ config entry).
 | `haiku-5.5` | 1,000,000 | 65,536 | ✅ native | 30 | 1,000,000 | removed | 2026-11-29 | gone from `/v1/models` |
 | `mai-image-2.7-flash` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
 | `mai-image-2.7` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
+| `gemini-4-hydrogen` | 1,048,576 | 65,536 | ? native | 40 | 10,000,000 | removed | 2026-12-04 | gone from `/v1/models` |
+| `kimi-k3` | 1,048,576 | 65,536 | ✅ native | 20 | 10,000,000 | removed | 2026-12-04 | gone from `/v1/models`; calls return `404` |
+| `llama-3.3-70b` | 128,000 | 65,536 | ? native | 20 | 10,000,000 | removed | 2026-12-04 | gone from `/v1/models` |
+| `inkling-2-small` | 128,000 | 65,536 | ? native | 20 | 10,000,000 | removed | 2026-12-04 | gone from `/v1/models`; calls return `404` |
 
 - Retired models are not in either config and are not offered or limited. Their
   old config entries are in `git log` if one returns.

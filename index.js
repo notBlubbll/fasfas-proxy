@@ -139,6 +139,9 @@ const PRICING_DEFAULT = {
   "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
   "qwen-3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
   "qwen-3.8-27b-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
+  // No catalog rate for the 35B-A3B variant (models.dev only lists qwen4-max at
+  // 1.5/4.5, a different model); priced at 0 rather than guessed.
+  "qwen-4-35b-a3b": { in: 0, out: 0, cached: 0 },
   "gemma-4-26b-a4b": { in: 0.09, out: 0.30, cached: 0.05 },
   "mistral-small-3.1-24b": { in: 0.351, out: 0.555, cached: 0 },
   "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
@@ -2272,6 +2275,7 @@ const CONTEXT_WINDOWS = {
   "kimi-k3.1-pro": 1048576,
   "qwen-3.8-27b": 256144,
   "qwen-3.8-27b-uncensored": 1048576,
+  "qwen-4-35b-a3b": 1048576,
   "gemma-4-26b-a4b": 256144,
   "mistral-small-3.1-24b": 128000,
   "mimo-v2.6-flash": 200000,

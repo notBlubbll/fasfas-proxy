@@ -224,9 +224,13 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     .fasfas-panel .fasfas-rate-section { border-bottom:1px solid rgba(127,127,127,.2); padding-bottom:8px; margin-bottom:4px; }
     .fasfas-panel .fasfas-rate-label { font-weight:600; font-size:11px; margin-bottom:6px; }
     .fasfas-panel .fasfas-rate-row { display:grid; grid-template-columns:1fr 1fr; gap:0 24px; }
-    .fasfas-panel .fasfas-rate-cell { display:flex; align-items:baseline; justify-content:space-between; border-bottom:1px solid rgba(127,127,127,.25); padding-bottom:3px; }
-    .fasfas-panel .fasfas-rate-cell span:first-of-type { font-weight:600; }
-    .fasfas-panel .fasfas-rate-cell span:last-of-type { font-variant-numeric:tabular-nums; }
+    .fasfas-panel .fasfas-rate-cell { display:grid; gap:4px; min-inline-size:0; }
+    .fasfas-panel .fasfas-rate-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+    .fasfas-panel .fasfas-rate-head span:first-of-type { font-weight:600; }
+    .fasfas-panel .fasfas-rate-head span:last-of-type { font-variant-numeric:tabular-nums; opacity:.8; }
+    .fasfas-panel .fasfas-bar { height:4px; border-radius:2px; background:rgba(127,127,127,.18); overflow:hidden; }
+    .fasfas-panel .fasfas-bar > i { display:block; height:100%; border-radius:2px; background:currentColor; opacity:.45; }
+    .fasfas-panel .fasfas-rate-cell[data-hot] .fasfas-bar > i { opacity:.9; }
     .fasfas-panel .fasfas-unused { margin-top:4px; }
     .fasfas-panel .fasfas-unused summary { cursor:pointer; font-size:11px; opacity:.6; user-select:none; }
     .fasfas-panel .fasfas-unused-list { max-block-size:calc(7 * 1.8em); overflow-y:auto; list-style:none; margin:4px 0 0; padding:0; }
@@ -1007,24 +1011,38 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     const busiestTok = Object.entries(slots)
       .filter(([, s]) => s.tokenMax > 0)
       .sort((a, b) => ((b[1].tokensUsed || 0) / b[1].tokenMax) - ((a[1].tokensUsed || 0) / a[1].tokenMax))[0];
-    const mk = (label, val, sub) => {
+    // The bar shows only the fill percentage; the counts live in the hover text,
+    // so the row stays two numbers wide at any panel size.
+    const mk = (label, used, max, unit, sub) => {
+      const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
       const cell = document.createElement("div");
       cell.className = "fasfas-rate-cell";
+      if (max > 0 && used >= max) cell.dataset.hot = "1";
+      const head = document.createElement("div");
+      head.className = "fasfas-rate-head";
       const l = document.createElement("span");
       l.textContent = label;
-      if (sub) l.title = sub;
       const v = document.createElement("span");
-      v.textContent = val;
-      cell.append(l, v);
+      v.textContent = max > 0 ? pct + "%" : "–";
+      head.append(l, v);
+      const bar = document.createElement("div");
+      bar.className = "fasfas-bar";
+      const fill = document.createElement("i");
+      fill.style.width = pct + "%";
+      bar.appendChild(fill);
+      cell.append(head, bar);
+      cell.title = max > 0
+        ? `${fmt(used)} / ${fmt(max)} ${unit}${sub ? " · " + (displayModel(sub) || sub) : ""}`
+        : `no ${label} cap${sub ? " · " + (displayModel(sub) || sub) : ""}`;
       return cell;
     };
     rateRow.replaceChildren(
       busiest
-        ? mk("RPM", busiest[1].used + " / " + busiest[1].max, busiest[0])
-        : mk("RPM", "0 / –"),
+        ? mk("RPM", busiest[1].used, busiest[1].max, "req/min", busiest[0])
+        : mk("RPM", 0, 0, "req/min", null),
       busiestTok
-        ? mk("TPM", fmt(busiestTok[1].tokensUsed || 0) + " / " + fmt(busiestTok[1].tokenMax), busiestTok[0])
-        : mk("TPM", "0 / –"),
+        ? mk("TPM", busiestTok[1].tokensUsed || 0, busiestTok[1].tokenMax, "tok/min", busiestTok[0])
+        : mk("TPM", 0, 0, "tok/min", null),
     );
 
     const thead = document.createElement("thead");
