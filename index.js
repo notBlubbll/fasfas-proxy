@@ -139,6 +139,11 @@ const PRICING_DEFAULT = {
   "gemma-4-26b-a4b": { in: 0.09, out: 0.30, cached: 0.05 },
   "mistral-small-3.1-24b": { in: 0.351, out: 0.555, cached: 0 },
   "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
+  // gpt-5.6/6-luna + inkling: OpenCode Go / OpenRouter catalog rates.
+  "gpt-5.6-luna": { in: 0.20, out: 1.20, cached: 0.02 },
+  "gpt-5.6-terra": { in: 2.00, out: 12.00, cached: 0.20 },
+  "gpt-6-luna": { in: 0.10, out: 0.50, cached: 0.01 },
+  "inkling-2-small": { in: 0.15, out: 0.50, cached: 0.03 },
   // --- non-chat endpoints: no catalog rate, billed by request, so $0 ---
   "dots-ocr": { in: 0, out: 0, cached: 0 },
   "flux-1-dev": { in: 0, out: 0, cached: 0 },
@@ -2218,6 +2223,10 @@ const CONTEXT_WINDOWS = {
   "gemma-4-26b-a4b": 256144,
   "mistral-small-3.1-24b": 128000,
   "mimo-v2.6-flash": 200000,
+  "gpt-5.6-luna": 272000,
+  "gpt-5.6-terra": 272000,
+  "gpt-6-luna": 272000,
+  "inkling-2-small": 128000,
 };
 
 // Trim a compaction body so the summary request fits in the model's context.
