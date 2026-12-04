@@ -223,14 +223,15 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     .fasfas-panel .fasfas-models:not([data-full]) :is(td,th) { overflow:hidden; text-overflow:ellipsis; }
     .fasfas-panel .fasfas-rate-section { border-bottom:1px solid rgba(127,127,127,.2); padding-bottom:8px; margin-bottom:4px; }
     .fasfas-panel .fasfas-rate-label { font-weight:600; font-size:11px; margin-bottom:6px; }
-    .fasfas-panel .fasfas-rate-row { display:grid; grid-template-columns:1fr 1fr; gap:0 24px; }
-    .fasfas-panel .fasfas-rate-cell { display:grid; gap:4px; min-inline-size:0; }
-    .fasfas-panel .fasfas-rate-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
-    .fasfas-panel .fasfas-rate-head span:first-of-type { font-weight:600; }
-    .fasfas-panel .fasfas-rate-head span:last-of-type { font-variant-numeric:tabular-nums; opacity:.8; }
-    .fasfas-panel .fasfas-bar { height:4px; border-radius:2px; background:rgba(127,127,127,.18); overflow:hidden; }
-    .fasfas-panel .fasfas-bar > i { display:block; height:100%; border-radius:2px; background:currentColor; opacity:.45; }
-    .fasfas-panel .fasfas-rate-cell[data-hot] .fasfas-bar > i { opacity:.9; }
+    .fasfas-panel .fasfas-rate-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px 16px; }
+    .fasfas-panel .fasfas-rate { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:3px 6px; min-inline-size:0; }
+    .fasfas-panel .fasfas-rate span:last-of-type { text-align:end; font-variant-numeric:tabular-nums; }
+    .fasfas-panel .fasfas-rate-track { position:relative; grid-column:1/-1; height:4px; overflow:hidden; border-radius:2px; background:color-mix(in srgb,currentColor 13%,transparent); }
+    .fasfas-panel .fasfas-rate-track::after { content:""; position:absolute; inset:0; background:currentColor; transform-origin:left center; transform:scaleX(var(--rate-fill,0)); }
+    .fasfas-panel .fasfas-rate-track meter { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+    @media (prefers-reduced-motion:no-preference) {
+      .fasfas-panel .fasfas-rate-track::after { transition:transform 240ms cubic-bezier(.22,1,.36,1); }
+    }
     .fasfas-panel .fasfas-unused { margin-top:4px; }
     .fasfas-panel .fasfas-unused summary { cursor:pointer; font-size:11px; opacity:.6; user-select:none; }
     .fasfas-panel .fasfas-unused-list { max-block-size:calc(7 * 1.8em); overflow-y:auto; list-style:none; margin:4px 0 0; padding:0; }
@@ -341,6 +342,24 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   rateRow.className = "fasfas-rate-row";
   rateSection.appendChild(rateRow);
   root.appendChild(rateSection);
+  // Built once so the fill can animate between polls instead of being rebuilt.
+  const makeRate = (label) => {
+    const row = document.createElement("div");
+    row.className = "fasfas-rate";
+    const heading = document.createElement("span");
+    heading.textContent = label;
+    const value = document.createElement("span");
+    const meter = document.createElement("meter");
+    meter.setAttribute("aria-label", label);
+    const track = document.createElement("div");
+    track.className = "fasfas-rate-track";
+    track.appendChild(meter);
+    row.append(heading, value, track);
+    return { row, value, meter, track };
+  };
+  const rpmRate = makeRate("RPM");
+  const tpmRate = makeRate("TPM");
+  rateRow.append(rpmRate.row, tpmRate.row);
 
   // ---- summary cards ------------------------------------------------------
   const cards = document.createElement("div");
@@ -972,6 +991,10 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     table.textContent = "";
     if (error) {
       for (const v of Object.values(cardValues)) v.textContent = "—";
+      for (const rate of [rpmRate, tpmRate]) {
+        rate.value.textContent = "—";
+        rate.track.style.setProperty("--rate-fill", "0");
+      }
       footer.textContent = "";
       const row = document.createElement("div");
       row.textContent = "proxy offline: " + error;
@@ -1011,39 +1034,24 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     const busiestTok = Object.entries(slots)
       .filter(([, s]) => s.tokenMax > 0)
       .sort((a, b) => ((b[1].tokensUsed || 0) / b[1].tokenMax) - ((a[1].tokensUsed || 0) / a[1].tokenMax))[0];
-    // The bar shows only the fill percentage; the counts live in the hover text,
-    // so the row stays two numbers wide at any panel size.
-    const mk = (label, used, max, unit, sub) => {
-      const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
-      const cell = document.createElement("div");
-      cell.className = "fasfas-rate-cell";
-      if (max > 0 && used >= max) cell.dataset.hot = "1";
-      const head = document.createElement("div");
-      head.className = "fasfas-rate-head";
-      const l = document.createElement("span");
-      l.textContent = label;
-      const v = document.createElement("span");
-      v.textContent = max > 0 ? pct + "%" : "–";
-      head.append(l, v);
-      const bar = document.createElement("div");
-      bar.className = "fasfas-bar";
-      const fill = document.createElement("i");
-      fill.style.width = pct + "%";
-      bar.appendChild(fill);
-      cell.append(head, bar);
-      cell.title = max > 0
-        ? `${fmt(used)} / ${fmt(max)} ${unit}${sub ? " · " + (displayModel(sub) || sub) : ""}`
-        : `no ${label} cap${sub ? " · " + (displayModel(sub) || sub) : ""}`;
-      return cell;
+    // Same shape as prism: the count is the text, the bar is the fill. The
+    // busiest model is the one that throttles next, so that is the bar shown.
+    const paintRate = (rate, used, max, unit, model) => {
+      const cap = max > 0 ? max : 0;
+      const n = cap ? Math.min(used, cap) : 0;
+      rate.meter.max = cap || 1;
+      rate.meter.value = n;
+      rate.track.hidden = !cap;
+      rate.track.style.setProperty("--rate-fill", cap ? String(n / cap) : "0");
+      rate.value.textContent = cap ? fmt(used) + " / " + fmt(cap) : "–";
+      const who = model ? " · " + (displayModel(model) || model) : "";
+      rate.row.title = cap
+        ? used.toLocaleString() + " of " + cap.toLocaleString() + " " + unit + " in the last minute" + who
+        : "no " + rate.row.firstChild.textContent + " cap";
+      rate.meter.setAttribute("aria-valuetext", rate.row.title);
     };
-    rateRow.replaceChildren(
-      busiest
-        ? mk("RPM", busiest[1].used, busiest[1].max, "req/min", busiest[0])
-        : mk("RPM", 0, 0, "req/min", null),
-      busiestTok
-        ? mk("TPM", busiestTok[1].tokensUsed || 0, busiestTok[1].tokenMax, "tok/min", busiestTok[0])
-        : mk("TPM", 0, 0, "tok/min", null),
-    );
+    paintRate(rpmRate, busiest ? busiest[1].used : 0, busiest ? busiest[1].max : 0, "requests", busiest && busiest[0]);
+    paintRate(tpmRate, busiestTok ? (busiestTok[1].tokensUsed || 0) : 0, busiestTok ? busiestTok[1].tokenMax : 0, "tokens", busiestTok && busiestTok[0]);
 
     const thead = document.createElement("thead");
     const hr = document.createElement("tr");
