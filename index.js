@@ -124,8 +124,10 @@ const STYLE_OVERRIDE = (() => {
 // Gateway-side prices are $0 for everything, so these are the OpenCode Go catalog
 // rates used for cost estimates; models absent from the catalog stay at $0.
 const PRICING_DEFAULT = {
-  // --- chat models, live 2026-12-04 (rates: OpenCode Go / cline-pass / OpenRouter
-  // catalogs; the gateway itself bills nothing) ---
+  // --- chat models, live 2026-12-04. Rates are the underlying vendors' own where
+  // one is published (StepFun, Kimi, DeepSeek off-peak, Alibaba, Mistral:
+  // verified against their pricing pages this session), otherwise the OpenCode Go
+  // catalog. The gateway itself publishes no price, so these stay estimates. ---
   // OpenCode/OpenRouter catalog rates (models.dev + /api/model agree).
   "stepfun-5": { in: 1.00, out: 2.70, cached: 0.10 },
   "stepfun-5-uncensored": { in: 1.00, out: 2.70, cached: 0.10 },
@@ -151,13 +153,19 @@ const PRICING_DEFAULT = {
   "gpt-6-luna": { in: 0.10, out: 0.50, cached: 0.01 },
   "grok-4.7": { in: 2.00, out: 6.00, cached: 0.50 },
   "inkling-2-small": { in: 0.15, out: 0.50, cached: 0.03 },
-  // --- non-chat endpoints: no catalog rate, billed by request, so $0 ---
+  // Token-billed non-chat endpoints. Alibaba's own catalog prices the family:
+  // text-embedding-v4 / the Qwen3-Embedding series is $0.07 per 1M input tokens
+  // (International), output not billed; models.dev agrees at $0.07 (novita).
+  "qwen3-embedding-8b": { in: 0.07, out: 0, cached: 0 },
+  // Alibaba's own catalog: qwen3-rerank International is $0.10 per 1M input
+  // tokens ($0.069 in Beijing), output not billed.
+  "qwen3-reranker-8b": { in: 0.10, out: 0, cached: 0 },
+  // --- billed per request, and neither the gateway nor a catalog prices them ---
   "dots-ocr": { in: 0, out: 0, cached: 0 },
   "flux-1-dev": { in: 0, out: 0, cached: 0 },
   "qwen-image-2512": { in: 0, out: 0, cached: 0 },
-  "qwen3-embedding-8b": { in: 0, out: 0, cached: 0 },
-  "qwen3-reranker-8b": { in: 0, out: 0, cached: 0 },
   "qwen3-tts-1.7b": { in: 0, out: 0, cached: 0 },
+  // Mistral's own catalog (voxtral-small-24b-2507): $0.10 in / $0.30 out per 1M.
   "voxtral-small-24b": { in: 0.10, out: 0.30, cached: 0.01 },
 };
 
