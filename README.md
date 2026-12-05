@@ -401,6 +401,9 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | `FASFAS_PROXY_VISION_MODEL` | `glm-5.3-flash` | captioning model |
 | `FASFAS_PROXY_VISION_PROMPT` | built-in | caption prompt override |
 | `FASFAS_PROXY_OVERFLOW` | (none) | `from=to:wait` spill rules, e.g. `glm-5.3-flash=deepseek-v4.1-flash-1017:20s` |
+| `FASFAS_PROXY_DOWN_FALLBACK` | `glm-5.3-flash` | what a request goes to once the prober has marked its model down, with no per-model rule needed; also the target of a `5xx` that outlives every retry. Set in the deployed `~/.config/opencode/service.json`, which only takes effect on a service restart |
+| `FASFAS_PROXY_DOWN_PROBE_MS` | `300000` | how often offered models are re-probed, both to notice a dead one and to lift it again |
+| `FASFAS_PROXY_DOWN_PROBE_MODELS` | every model with a context window | restrict probing to these models; `none` turns the prober off entirely |
 | `FASFAS_PROXY_COMPACTION` | on | `0` disables compaction protection |
 | `FASFAS_PROXY_COMPACTION_MODEL` | `glm-5.3-flash` | fallback for blocked summaries |
 | `FASFAS_PROXY_COMPACTION_MIN_BYTES` | `20000` | prompt size that marks a tool-less request as compaction |
