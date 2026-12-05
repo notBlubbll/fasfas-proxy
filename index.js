@@ -1362,6 +1362,10 @@ function upstreamRequest(target, opts) {
 }
 
 function targetUrl(urlPath) {
+  // /rp/v1 is the gateway's clean prefix: same API, no injected system prompt.
+  // Forward it verbatim on the upstream host instead of rebuilding it on the
+  // proxy's own /v1 base, which would produce /v1/rp/v1 and 404.
+  if (/^\/rp(?=\/)/.test(urlPath)) return new URL(urlPath, UPSTREAM.origin);
   const base = UPSTREAM.pathname.replace(/\/$/, "");
   const suffix = urlPath.replace(/^\/v1(?=\/)/, "");
   return new URL(base + suffix, UPSTREAM);
@@ -1858,6 +1862,8 @@ async function handle(req, res) {
   let meta = readRequest(body);
   let model = meta.model;
   const isChat = url.pathname.includes("/chat/completions");
+  // /rp/v1 is the gateway's clean prefix: same API, no injected system prompt.
+  const rawPrompt = url.pathname.startsWith("/rp/");
   const sessionId = req.headers["x-opencode-session-id"] || req.headers["x-opencode-session"] || null;
   // With a key pool configured, this request goes out on the key its session is
   // pinned to, and follows that key's windows rather than the shared ones.
@@ -1896,7 +1902,9 @@ async function handle(req, res) {
     }
 
     // Style override: one insert per request, after all body rewrites above.
-    if (isChat) body = applyStyleOverride(body);
+    // Style override, and nothing else: a request that arrived on /rp/v1 is
+    // asking for the clean prompt, so the proxy inserts nothing of its own.
+    if (isChat && !rawPrompt) body = applyStyleOverride(body);
 
     // Compaction: no tools + a large prompt. Wait for other requests to settle
     // so it does not compete for the per-minute window, then run it with a

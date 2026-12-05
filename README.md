@@ -1,5 +1,19 @@
 # fasfas-proxy
 
+## The `/rp/v1` prefix (raw prompt)
+
+The gateway exposes a second prefix, `/rp/v1`, that answers the same API without
+prepending its own system prompt (the injected "built-in skills" block that the
+`/v1` route always adds). Requests to `http://127.0.0.1:17331/rp/v1/...` are
+forwarded verbatim to the upstream `/rp/v1` path instead of being rebuilt on the
+proxy's `/v1` base, and this proxy inserts no style override of its own on that
+route — only rate limiting, key pooling, fallbacks and usage accounting still
+apply.
+
+Note the two prefixes are backends, not mirrors: a model can answer on one and
+not the other. Check both `/v1/models` and `/rp/v1/models` before pointing an
+agent at a specific pair.
+
 An OpenCode V2 plugin (and standalone daemon) that sits between OpenCode and an
 OpenAI-compatible gateway and makes it behave: **per-model rate limiting**, an
 **overflow spill** when the scarce model is saturated, and a **compaction

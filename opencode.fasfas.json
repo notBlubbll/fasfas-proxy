@@ -1375,6 +1375,79 @@
                     ]
                 }
             }
+        },
+        "fasfas-rp": {
+            "name": "Fasfas RP",
+            "package": "@opencode-ai/ai/providers/openai-compatible",
+            "settings": {
+                "baseURL": "http://127.0.0.1:17331/rp/v1",
+                "apiKey": "{env:FASFAS_API_KEY}",
+                "timeout": 1800000,
+                "headerTimeout": 600000,
+                "chunkTimeout": 600000
+            },
+            "models": {
+                "qwen-4-35b-a3b": {
+                    "name": "Qwen 4 35B A3B",
+                    "cost": {
+                        "input": 0.06,
+                        "output": 0.36,
+                        "cache": {
+                            "read": 0.003,
+                            "write": 0
+                        }
+                    },
+                    "capabilities": {
+                        "tools": true,
+                        "input": [
+                            "text",
+                            "image"
+                        ],
+                        "output": [
+                            "text"
+                        ]
+                    },
+                    "compatibility": {
+                        "reasoningField": "reasoning"
+                    },
+                    "limit": {
+                        "context": 1048576,
+                        "output": 65536
+                    },
+                    "variants": [
+                        {
+                            "id": "low",
+                            "settings": {
+                                "reasoningEffort": "low"
+                            }
+                        },
+                        {
+                            "id": "medium",
+                            "settings": {
+                                "reasoningEffort": "medium"
+                            }
+                        },
+                        {
+                            "id": "high",
+                            "settings": {
+                                "reasoningEffort": "high"
+                            }
+                        },
+                        {
+                            "id": "xhigh",
+                            "settings": {
+                                "reasoningEffort": "xhigh"
+                            }
+                        },
+                        {
+                            "id": "max",
+                            "settings": {
+                                "reasoningEffort": "max"
+                            }
+                        }
+                    ]
+                }
+            }
         }
     }
 }
