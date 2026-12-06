@@ -53,7 +53,12 @@ const activeResponses = new Set();
 
 
 const TAG = "[fasfas-proxy]";
-const UPSTREAM_DEFAULT = "https://ai.coffeevps.com/v1";
+// The gateway's clean prefix: same API, no injected system prompt. The /v1
+// prefix prepends a "built-in skills" block to every request (~4800 tokens of
+// prompt on an empty probe, measured 2026-12-04), which is why this is the
+// default. Set FASFAS_PROXY_UPSTREAM to point at a different base, e.g. .../v1,
+// if a client needs the standard route.
+const UPSTREAM_DEFAULT = "https://ai.coffeevps.com/rp/v1";
 const LISTEN_HOST = "127.0.0.1";
 const PORT_DEFAULT = 17331;
 const LOG_MAX_BYTES = 2 * 1024 * 1024;

@@ -2,17 +2,21 @@
 
 ## The `/rp/v1` prefix (raw prompt)
 
-The gateway exposes a second prefix, `/rp/v1`, that answers the same API without
-prepending its own system prompt (the injected "built-in skills" block that the
-`/v1` route always adds). Requests to `http://127.0.0.1:17331/rp/v1/...` are
-forwarded verbatim to the upstream `/rp/v1` path instead of being rebuilt on the
-proxy's `/v1` base, and this proxy inserts no style override of its own on that
-route — only rate limiting, key pooling, fallbacks and usage accounting still
-apply.
+The gateway's clean prefix answers the same API as `/v1` without prepending its own
+system prompt — the injected "built-in skills" block that the `/v1` route always adds,
+which measured ~4800 prompt tokens on an empty probe (2026-12-04). `UPSTREAM_DEFAULT`
+therefore points at `https://ai.coffeevps.com/rp/v1`, and `FASFAS_PROXY_UPSTREAM` is
+only needed to point somewhere else.
 
-Note the two prefixes are backends, not mirrors: a model can answer on one and
-not the other. Check both `/v1/models` and `/rp/v1/models` before pointing an
-agent at a specific pair.
+Requests to `.../rp/v1/...` are forwarded verbatim on that base, and this proxy inserts
+no style override of its own on that route — only rate limiting, key pooling, fallbacks
+and usage accounting still apply. When the upstream is overridden back to `/v1`, the
+`/rp/...` path still bypasses the rebuild and reaches the rp base on the same host.
+
+Note the two prefixes are backends, not mirrors: a model can answer on one and not the
+other. Check both `/v1/models` and `/rp/v1/models` before pointing an agent at a
+specific pair (qwen-4-35b-a3b and amazon-ergo failed on rp while glm-5.3-flash,
+glm-5.3, stepfun-5 and kimi-k3.1-pro answered there on 2026-12-06).
 
 An OpenCode V2 plugin (and standalone daemon) that sits between OpenCode and an
 OpenAI-compatible gateway and makes it behave: **per-model rate limiting**, an
