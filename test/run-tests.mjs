@@ -994,7 +994,37 @@ log("\ncompaction body is trimmed when it would not fit the model's context");
   const sentTokens = Math.ceil(String(sent?.raw || "").length / 4);
   ok("the summary request was sent", r.status === 200 || r.status === 400, String(r.status));
   ok("the forwarded summary request fits the context window", sentTokens <= 1_000_000, `${sentTokens} tokens`);
-ok("the omitted messages are noted", String(sent?.raw || "").includes("earlier messages omitted"), "");
+  ok("the omitted messages are noted", String(sent?.raw || "").includes("earlier messages omitted"), "");
+}
+
+log("\ncompaction requests drop images before they go upstream");
+{
+  const img = { type: "image_url", image_url: { url: "data:image/png;base64," + "B".repeat(200000) } };
+  const prompt = "You MUST summarize the conversation above into a structured summary that will be given to another agent to resume the work. Do not continue the task or call tools.";
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model: "mock-ok", stream: false, messages: [
+      { role: "user", content: [{ type: "text", text: "look" }, img] },
+      { role: "assistant", content: "saw it" },
+      { role: "user", content: [{ type: "text", text: prompt }] },
+    ] }),
+  });
+  ok("compaction request still succeeds", r.status === 200, String(r.status));
+  const sent = String(lastHit()?.raw ?? JSON.stringify(lastHit()?.body));
+  ok("images are dropped from the compaction request", !sent.includes('"image_url"') && sent.includes("[image omitted during compaction]"), sent.slice(0, 200));
+  ok("compaction prompt is still forwarded", sent.includes("You MUST summarize the conversation above into a structured summary"), "");
+  const r2 = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model: "mock-ok", stream: false, messages: [
+      { role: "user", content: [{ type: "text", text: "look" }, img] },
+      { role: "user", content: "ordinary turn" },
+    ] }),
+  });
+  ok("ordinary request still succeeds", r2.status === 200, String(r2.status));
+  const sent2 = String(lastHit()?.raw ?? JSON.stringify(lastHit()?.body));
+  ok("ordinary requests keep their images", sent2.includes('"image_url"'), sent2.slice(0, 200));
 }
 
 log("\na proxied context window is not shrunk by the gateway's under-reported one");
