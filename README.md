@@ -48,108 +48,59 @@ on a different model instead of killing the turn.
 
 ## Models
 
-Chat models live on the gateway (2026-12-04). Requests and tokens are **per key**:
+Chat models live on the gateway (17 ids in `/v1/models`, 2026-12-24). The
+gateway dashboard lists the same 17 ids and limits. Requests and tokens are
+**per key**; every model allows 20 requests/minute, and the token budget is
+10,000,000/minute except where noted.
 
 | Model | Context | Output | Req/min | Tok/min |
 | --- | --- | --- | --- | --- |
-| `amazon-ergo` | 1,048,576 | 65,536 | 20 | 10,000,000 |
-| `deepseek-v4.1-flash` | 200,000 | 65,536 | 20 | 10,000,000 |
-| `gemini-3.5-flash-lite` | 1,048,576 | 65,536 | 40 | 10,000,000 |
-| `gemma-4-26b-a4b` | 256,144 | 65,536 | 20 | 10,000,000 |
-| `glm-5.2` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `deepseek-v4-flash-0731` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1017) | 200,000 | 65,536 | 20 | 10,000,000 |
+| `deepseek-v4.1-flash-1214` | 1,000,000 | 65,536 | 20 | 10,000,000 |
+| `gemini-3.5-flash-lite` | 1,000,000 | 65,536 | 20 | 1,000,000 |
+| `glm-4.6v-flash` | 131,072 | 65,536 | 20 | 10,000,000 |
+| `glm-4.7-flash-abliterated` | 200,000 | 65,536 | 20 | 10,000,000 |
 | `glm-5.3` | 1,048,576 | 65,536 | 20 | 10,000,000 |
-| `glm-5.3-flash` | 1,048,576 | 65,536 | 40 | 10,000,000 |
-| `grok-4.7` | 500,000 | 65,536 | 20 | 10,000,000 |
-| `mimo-v2.6-flash` | 200,000 | 65,536 | 20 | 10,000,000 |
-| `minimax-m3.1-flash` | 262,144 | 65,536 | 20 | 10,000,000 |
-| `mistral-small-3.1-24b` | 128,000 | 65,536 | 20 | 10,000,000 |
-| `qwen-3.8-27b` | 256,144 | 65,536 | 20 | 10,000,000 |
-| `qwen-3.8-27b-uncensored` | 1,048,576 | 65,536 | 20 | 10,000,000 |
-| `qwen-4-35b-a3b` | 1,048,576 | 65,536 | 20 | 10,000,000 |
-| `stepfun-5` | 1,048,576 | 65,536 | 20 | 10,000,000 |
-| `stepfun-5-uncensored` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `glm-5.3-flash` | 1,000,000 | 65,536 | 20 | 10,000,000 |
+| `gpt-2-astra` | 1,024 | 65,536 | 20 | 10,000,000 |
+| `grok-4.5` | 262,144 | 65,536 | 20 | 10,000,000 |
+| `grok-4.7` | 262,144 | 65,536 | 20 | 10,000,000 |
+| `hy4-flash` | 1,000,000 | 65,536 | 20 | 1,000,000 |
+| `mimo-v2.6-flash` | 1,048,576 | 65,536 | 20 | 10,000,000 |
+| `minimax-m4` | 1,000,000 | 65,536 | 20 | 1,000,000 |
+| `muse-ember-1.1` | 131,072 | 65,536 | 20 | 10,000,000 |
+| `nemotron-3.5-super-vl-120b` | 131,072 | 65,536 | 20 | 10,000,000 |
+| `qwen3.8-max` | 781,440 | 65,536 | 20 | 10,000,000 |
 
-Every one of the above answered through the proxy on 2026-12-04 (`grok-4.7` and
-`qwen-4-35b-a3b` joined the list that day, both also accepting an image part).
-`grok-4.7` streams its thinking as `reasoning_content`, not `reasoning`, so its
-config entry sets that field. `qwen-4-35b-a3b` has no published catalog rate
-(models.dev only lists `qwen4-max`, a different model), so it is priced at `0`
-rather than guessed — override it with `FASFAS_PROXY_PRICING` if you care about
-the number.
+The gateway's default model is `deepseek-v4.1-flash`. Its `max_model_len` in
+`/v1/models` matches the dashboard context column for every live id.
 
-Six more chat models are listed by the gateway but do not answer right now, so
-they stay out of the config: `claude-opus-5-5` (429, the gateway gives it a
-`0 / 0` quota and it times out), `glm-5.3-flash-uncensored` and
-`llama-4-17b-16e` (502), `hy4-flash` (503), `muse-spark-1.2` and
-`muse-spark-1.3` (400 `Model is unavailable`).
+Probed 2026-12-24 through the proxy, one short chat each: 15 of 17 answered 200.
+`minimax-m4` returned Cloudflare 502s (the proxy retried, then spilled the turn
+to the down fallback `glm-5.3-flash`) and `muse-ember-1.1` hung until the client
+timed out. Both stay configured — the gateway lists them, and the down prober
+plus the down fallback cover them while they are out.
 
-Non-chat endpoints, also metered on the gateway. The proxy paces them with their
-own request and token caps:
+Reasoning field (`compatibility.reasoningField`), from a streamed probe:
+`reasoning_content` for `deepseek-v4-flash-0731`, `deepseek-v4.1-flash`,
+`glm-4.6v-flash`, `glm-5.3`, `hy4-flash`, `mimo-v2.6-flash`, `minimax-m4`,
+`nemotron-3.5-super-vl-120b`; `reasoning` for `deepseek-v4.1-flash-1214`,
+`glm-4.7-flash-abliterated`, `glm-5.3-flash`, `qwen3.8-max`.
+`gemini-3.5-flash-lite` and `grok-4.7` stream no visible reasoning (hidden
+reasoning tokens only) and keep the field earlier configs used. `gpt-2-astra`
+(1,024-token context, no reasoning) has no variants or reasoning field.
 
-| Model | Endpoint | Req/min | Tok/min |
-| --- | --- | --- | --- |
-| `dots-ocr` | `POST /v1/ocr` | 30 | 2,000,000 |
-| `plamo-2-translate` | `POST /v1/translate` | 60 | 2,000,000 |
-| `flux-1-dev` | `POST /v1/images/generations` | 5 | 100,000 |
-| `qwen-image-2512` | `POST /v1/images/generations` | 5 | 100,000 |
-| `qwen3-embedding-8b` | `POST /v1/embeddings` | 120 | 2,000,000 |
-| `qwen3-reranker-8b` | `POST /v1/rerank` | 120 | 1,000,000 |
-| `qwen3-tts-1.7b` | `POST /v1/audio/speech` | 20 | 2,000,000 |
-| `voxtral-small-24b` | `POST /v1/audio/transcriptions` | 20 | 2,000,000 |
-
-Probed 2026-12-04: `flux-1-dev` (image generation), `qwen3-embedding-8b`,
-`qwen3-reranker-8b`, `dots-ocr` and `qwen3-tts-1.7b` answered `200`;
-`qwen-image-2512` returned 502 and `plamo-2-translate` returned 404
-`model not available`. Image, audio and OCR bodies are not chat payloads, so
-the captions and compaction logic skip them, but they are still paced per model.
-
-> The limits are **per key**: the gateway's real caps, as shown on each key's
-> dashboard. The account total is the per-key cap × the number of configured
-> keys, so two keys double what `/status` and the panel report. One key shows the
-> original numbers.
-
-- **Speed ranking (2026-12-02, end-to-end, 12k-token prompt, >256k-context models
-  only):** glm-5.3-flash 48.4 tok/s, glm-5.3 45.1, stepfun-5 44.6,
-  qwen-3.8-27b-uncensored 44.1, glm-5.2 41.0, stepfun-5-uncensored 40.2,
-  deepseek-v4.1-flash-uncensored 36.3, deepseek-v4.1-flash-1 27.8,
-  gemini-3.5-flash-lite 17.3. Wall clock from send to last byte, so reasoning
-  tokens count. `minimax-m3.1-flash` was left out (context 262k is under the bar).
-- `claude-opus-5-5` is off: the gateway gives it a `0 / 0` request and token
-  limit and every call returns `429 token limit reached (0 of 0)`, so it is not
-  in the config.
-- **Verified against the live gateway (2026-12-02).** The ten models above answered
-  with a real reply to "state the model you are, pong" through the proxy. Eleven
-  more are listed by the gateway but answered `503`/`502`/`400 Model is
-  unavailable` on both keys, streamed and not, repeatedly over three minutes:
-  `claude-opus-5-5` (429, gateway-side `0 of 0` token limit), `deepseek-v4.1-flash-2`,
-  `hy4-flash`, `mimo-v2.6-flash`, `muse-spark-1.2`, `muse-spark-1.3`,
-  `mistral-small-3.1-24b`, `llama-3.3-70b`, `llama-4-17b-16e`, `gemma-4-26b-a4b`,
-  `qwen-3.8-27b`. They stay out of the config until the gateway serves them.
-- **The limits are per model, not shared.** The aggregate ceiling is 180 req/min
-  and 104.9M tok/min per key, reached only by running every model at once;
-  saturating one model leaves the others untouched.
-- All ten are configured with tools, streaming and the context size the gateway
-  reports (`minimax-m3.1-flash` is the exception at 262,144). Image input is not
-  verified for them, so the example config declares text input; `glm-5.2` is
-  listed in `FASFAS_PROXY_VISION_TARGETS` and gets its images captioned by
-  `glm-5.3-flash` first.
-- `glm-5.2` sees images through the proxy: OpenCode sends the image parts (the
-  config declares `input: ["text", "image"]`), and the proxy replaces each one
-  with a caption from the vision model before the request goes upstream
-  (`FASFAS_PROXY_VISION_TARGETS=glm-5.2`). Without that, an image request gets
-  `404 No endpoints found that support image input` from the gateway. Its real context is 1,048,576
-  tokens: a 947,986-token prompt was accepted, and 1,048,577 was rejected with
-  that maximum. `/v1/models` under-reports it as 200,000, so the config uses the
-  measured value.
-- `glm-5.3-flash` has the largest request budget (40 requests/minute per key).
-  Its real context is 1,048,576 tokens: 1,037,508 accepted, 1,048,577 rejected
-  with that maximum. `/v1/models` under-reports it as 200,000, so the config uses
-  the measured value. All five reasoning efforts (`low`, `medium`, `high`,
-  `xhigh`, `max`) returned 200 against the gateway. The rest of the list are
-  20/minute per key, with the same 10,485,760-token minute cap.
+All reasoning efforts (`low`, `medium`, `high`, `xhigh`, `max`; grok models
+`low` to `xhigh`) returned 200 with `reasoning_effort` against the gateway on
+2026-12-24. `grok-4.5` and `grok-4.7` double their rates above a 200,000-token
+prompt (`PRICING_TIERS` in `index.js`).
 
 > **Costs** in `/usage` and the panel are estimates using OpenCode's published
-> token rates. They are not what this gateway bills (it currently bills nothing).
+> token rates (or the vendor's, where one is published; models.dev 2026-12-24).
+> They are not what this gateway bills (it currently bills nothing).
+> `glm-4.6v-flash` has Zhipu's $0 list price; `gpt-2-astra` has no catalog entry
+> and stays at 0.
 
 Everything in the table is overridable by the env vars below.
 
@@ -172,6 +123,10 @@ config entry).
 | `kimi-k3` | 1,048,576 | 65,536 | ✅ native | 20 | 10,000,000 | removed | 2026-12-04 | gone from `/v1/models`; calls return `404` |
 | `llama-3.3-70b` | 128,000 | 65,536 | ? native | 20 | 10,000,000 | removed | 2026-12-04 | gone from `/v1/models` |
 | `inkling-2-small` | 128,000 | 65,536 | ? native | 20 | 10,000,000 | removed | 2026-12-04 | gone from `/v1/models`; calls return `404` |
+| `amazon-ergo`, `glm-5.2`, `kimi-k3.1-pro`, `minimax-m3.1-flash`, `stepfun-5`, `stepfun-5-uncensored` | 1,048,576 | 65,536 | ✅ | 20 | 10,000,000 | removed | 2026-12-24 | gone from `/v1/models` |
+| `qwen-3.8-27b`, `qwen-3.8-27b-uncensored`, `qwen-4-35b-a3b` | 1,048,576 (qwen-3.8-27b 256,144) | 65,536 | ✅ | 20 | 10,000,000 | removed | 2026-12-24 | gone from `/v1/models` |
+| `gemma-4-26b-a4b`, `mistral-small-3.1-24b`, `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-6-luna`, `claude-fable-5-1` | varies | 65,536 | ? | 20 | 10,000,000 | removed | 2026-12-24 | gone from `/v1/models` |
+| `dots-ocr`, `flux-1-dev`, `qwen-image-2512`, `qwen3-embedding-8b`, `qwen3-reranker-8b`, `qwen3-tts-1.7b`, `voxtral-small-24b` | n/a | n/a | n/a | varies | varies | removed | 2026-12-24 | non-chat endpoints; gone from `/v1/models` and the dashboard |
 
 - Retired models are not in either config and are not offered or limited. Their
   old config entries are in `git log` if one returns.
@@ -183,20 +138,14 @@ config entry).
 
 ### How the limits were measured
 
-Burst probes against the live gateway, one request at a time, 90s idle before
-each model so no window carried leftover traffic:
-
-| Model | `200`s before the first `429` | Message |
-| --- | --- | --- |
-| `glm-5.3-flash` | 20 | `(20 requests per minute)` |
-| `haiku-5.5` | 20 | `(20 requests per minute)` |
-| `deepseek-v4.1-flash` | 35+ (no failure) | dashboard shows 40/min |
-
-Supporting observations: `retry-after` was accurate to the second (waited 50s →
-`200`), 8 parallel `sonnet-5.5` calls produced 5 × `200` + 3 × `429` (the window
-is shared, not per connection), saturating one model never throttled another,
-`GET /models` does not consume the chat budget, and 3 back-to-back ~150k-token
-prompts did not trip a token limit on their own.
+The 2026-12-24 figures come from the gateway dashboard's per-model pages
+(20 requests/minute; token budgets as in the table). Earlier burst probes against
+the live gateway (2026-12-02, one request at a time, 90s idle before each model)
+confirmed the same shape: 20 `200`s before the first `429` on a 20/min model
+(`(20 requests per minute)` in the message), `retry-after` accurate to the
+second, the window shared across connections of one key, saturating one model
+never throttled another, `GET /models` not consuming the chat budget, and 3
+back-to-back ~150k-token prompts not tripping a token limit on their own.
 
 ## Install
 
@@ -328,12 +277,10 @@ upstream rejected an image request for sonnet-5.5 (400); retrying with captions 
 > Anthropic-backed models validate the PNG and reject one whose chunk CRC is
 > wrong, while the GLM/Qwen/DeepSeek endpoints accept it silently.
 
-Forcing captioning for a model that is genuinely blind is on by default for
-`glm-5.2` (text-only). To add another:
+Forcing captioning for a model that is genuinely blind is off by default (every
+model takes images natively; the default target list is empty). To list one:
 
 ```sh
-FASFAS_PROXY_VISION_TARGETS="glm-5.2,other-text-only-model"
-```
 FASFAS_PROXY_VISION_TARGETS="some-text-only-model"
 ```
 
@@ -409,13 +356,13 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `FASFAS_PROXY_PORT` | `17331` | listen port (`127.0.0.1` only) |
-| `FASFAS_PROXY_UPSTREAM` | `https://ai.coffeevps.com/v1` | upstream base URL |
+| `FASFAS_PROXY_UPSTREAM` | `https://ai.coffeevps.com/rp/v1` | upstream base URL |
 | `FASFAS_PROXY_LIMITS` | table above | requests: `model=max/window`, `*=fallback`, `0` = unlimited |
 | `FASFAS_PROXY_TOKEN_LIMITS` | table above | tokens: `model=tokens/window` |
 | `FASFAS_PROXY_PRICING` | table above | `model=in/out/cached`, USD per 1M tokens |
 | `FASFAS_PROXY_RL_BUDGET_MS` | `600000` | wall-clock ceiling for `429` waits per request |
 | `FASFAS_PROXY_VISION` | on | `0` disables the caption fallback |
-| `FASFAS_PROXY_VISION_TARGETS` | `glm-5.2` | models to caption for unconditionally (`*`, `prefix*` allowed); `glm-5.2` is text-only |
+| `FASFAS_PROXY_VISION_TARGETS` | (empty) | models to caption unconditionally (`*`, `prefix*` allowed); every model takes images natively |
 | `FASFAS_PROXY_VISION_MODEL` | `glm-5.3-flash` | captioning model |
 | `FASFAS_PROXY_VISION_PROMPT` | built-in | caption prompt override |
 | `FASFAS_PROXY_OVERFLOW` | (none) | `from=to:wait` spill rules, e.g. `glm-5.3-flash=deepseek-v4.1-flash-1017:20s` |

@@ -77,28 +77,18 @@ const UPSTREAM = (() => {
 // Defaults measured against the live gateway dashboard, 2026-12-02: every model
 // shares a 10,485,760 tokens/min budget per key; requests run 20/min except where
 // a bigger cap is known (glm-5.3-flash and deepseek-v4.1-flash-1 at 40/min).
-// Defaults from the live gateway dashboard (2026-12-04). Requests run 20/min for
-// most models; the four with a bigger cap are listed. Non-chat endpoints carry
-// their own request caps and token budgets.
+// Defaults from the live gateway dashboard (2026-12-24): every model allows
+// 20 requests/minute per key. The token-per-minute budgets are 10,000,000 for
+// most models; three carry a 1,000,000 budget and are listed in the token table.
 const LIMITS_DEFAULT = [
   "*=20/60s",
-  "glm-5.3-flash=40/60s", "gemini-3.5-flash-lite=40/60s",
-  // non-chat endpoints
-  "dots-ocr=30/60s",
-  "flux-1-dev=5/60s", "qwen-image-2512=5/60s",
-  "qwen3-embedding-8b=120/60s", "qwen3-reranker-8b=120/60s",
-  "qwen3-tts-1.7b=20/60s", "voxtral-small-24b=20/60s",
 ].join(",");
 
-// Token-per-minute budget per model, from the gateway dashboard. The chat models
-// share a 10,000,000-token minute, so a `*` fallback covers them; the non-chat
-// endpoints have smaller budgets and are listed.
+// Token-per-minute budget per model, from the gateway dashboard (2026-12-24).
 const TOKEN_LIMITS_DEFAULT = [
   "*=10000000/60s",
-  "dots-ocr=2000000/60s",
-  "flux-1-dev=100000/60s", "qwen-image-2512=100000/60s",
-  "qwen3-embedding-8b=2000000/60s", "qwen3-reranker-8b=1000000/60s",
-  "qwen3-tts-1.7b=2000000/60s", "voxtral-small-24b=2000000/60s",
+  "gemini-3.5-flash-lite=1000000/60s",
+  "hy4-flash=1000000/60s", "minimax-m4=1000000/60s",
 ].join(",");
 
 // ---- upstream style override ------------------------------------------------
@@ -129,72 +119,74 @@ const STYLE_OVERRIDE = (() => {
 // Gateway-side prices are $0 for everything, so these are the OpenCode Go catalog
 // rates used for cost estimates; models absent from the catalog stay at $0.
 const PRICING_DEFAULT = {
-  // --- chat models, live 2026-12-04. Rates are the underlying vendors' own where
-  // one is published (StepFun, Kimi, DeepSeek off-peak, Alibaba, Mistral:
-  // verified against their pricing pages this session), otherwise the OpenCode Go
-  // catalog. The gateway itself publishes no price, so these stay estimates. ---
-  // OpenCode/OpenRouter catalog rates (models.dev + /api/model agree).
-  "stepfun-5": { in: 1.00, out: 2.70, cached: 0.10 },
-  "stepfun-5-uncensored": { in: 1.00, out: 2.70, cached: 0.10 },
-  "minimax-m3.1-flash": { in: 0.15, out: 0.60, cached: 0.015 },
-  "glm-5.3-flash": { in: 0.15, out: 0.50, cached: 0.03 },
-  "glm-5.3": { in: 1.40, out: 4.40, cached: 0.26 },
-  "glm-5.2": { in: 1.40, out: 4.40, cached: 0.26 },
-  "gemini-3.5-flash-lite": { in: 0.30, out: 2.50, cached: 0.03 },
-  "amazon-ergo": { in: 1.00, out: 3.00, cached: 0.03 },
+  // --- chat models, live 2026-12-24 (17 ids from /v1/models). Rates are the
+  // underlying vendors' own where one is published, otherwise the OpenCode /
+  // OpenCode Go catalog (models.dev). The gateway itself publishes $0 for
+  // everything, so these stay estimates. ---
+  "deepseek-v4-flash-0731": { in: 0.14, out: 0.28, cached: 0.028 },
   "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
-  "kimi-k3": { in: 3.00, out: 15.00, cached: 0.30 },
-  "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
-  "qwen-3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
-  "qwen-3.8-27b-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
-  // Models.dev (alibaba, morph) and /api/model (openrouter) agree on this one.
-  "qwen-4-35b-a3b": { in: 0.06, out: 0.36, cached: 0.003 },
-  "gemma-4-26b-a4b": { in: 0.09, out: 0.30, cached: 0.05 },
-  "mistral-small-3.1-24b": { in: 0.351, out: 0.555, cached: 0 },
-  "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
-  // gpt-5.6/6-luna + inkling: OpenCode Go / OpenRouter catalog rates.
-  "gpt-5.6-luna": { in: 0.20, out: 1.20, cached: 0.02 },
-  "gpt-5.6-terra": { in: 2.00, out: 12.00, cached: 0.20 },
-  "gpt-6-luna": { in: 0.10, out: 0.50, cached: 0.01 },
+  "deepseek-v4.1-flash-1214": { in: 0.15, out: 0.60, cached: 0.003 },
+  "gemini-3.5-flash-lite": { in: 0.30, out: 2.50, cached: 0.03 },
+  // Zhipu's own catalog lists GLM-4.6V-Flash at $0; no OpenCode catalog rate.
+  "glm-4.6v-flash": { in: 0, out: 0, cached: 0 },
+  // GLM-4.7-Flash catalog rate (OpenRouter; cache read from Eden AI).
+  "glm-4.7-flash-abliterated": { in: 0.06, out: 0.40, cached: 0.01 },
+  "glm-5.3": { in: 1.40, out: 4.40, cached: 0.26 },
+  "glm-5.3-flash": { in: 0.15, out: 0.50, cached: 0.03 },
+  // Gateway-only name with no catalog entry; priced at 0.
+  "gpt-2-astra": { in: 0, out: 0, cached: 0 },
+  "grok-4.5": { in: 2.00, out: 6.00, cached: 0.30 },
   "grok-4.7": { in: 2.00, out: 6.00, cached: 0.50 },
-  "inkling-2-small": { in: 0.15, out: 0.50, cached: 0.03 },
-  // Token-billed non-chat endpoints. Alibaba's own catalog prices the family:
-  // text-embedding-v4 / the Qwen3-Embedding series is $0.07 per 1M input tokens
-  // (International), output not billed; models.dev agrees at $0.07 (novita).
-  "qwen3-embedding-8b": { in: 0.07, out: 0, cached: 0 },
-  // Alibaba's own catalog: qwen3-rerank International is $0.10 per 1M input
-  // tokens ($0.069 in Beijing), output not billed.
-  "qwen3-reranker-8b": { in: 0.10, out: 0, cached: 0 },
-  // --- billed per request, and neither the gateway nor a catalog prices them ---
-  "dots-ocr": { in: 0, out: 0, cached: 0 },
-  "flux-1-dev": { in: 0, out: 0, cached: 0 },
-  "qwen-image-2512": { in: 0, out: 0, cached: 0 },
-  "qwen3-tts-1.7b": { in: 0, out: 0, cached: 0 },
-  // Mistral's own catalog (voxtral-small-24b-2507): $0.10 in / $0.30 out per 1M.
-  "voxtral-small-24b": { in: 0.10, out: 0.30, cached: 0.01 },
+  "hy4-flash": { in: 0.07, out: 0.281, cached: 0.003 },
+  "mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
+  "minimax-m4": { in: 0.80, out: 3.10, cached: 0.05 },
+  "muse-ember-1.1": { in: 0.07, out: 0.35, cached: 0.002 },
+  "nemotron-3.5-super-vl-120b": { in: 0.15, out: 0.50, cached: 0.02 },
+  "qwen3.8-max": { in: 2.00, out: 6.00, cached: 0.25 },
 };
 
 // Models the gateway no longer lists. Kept only so requests already in the usage
 // log still get a cost; they are not offered, listed or limited. To bring one
 // back, move it into PRICING_DEFAULT and restore its limits above.
 const RETIRED_PRICING = {
+  // Removed 2026-12-24: no longer in the gateway's /v1/models or dashboard.
+  "claude-fable-5-1": { in: 0, out: 0, cached: 0 },
+  "stepfun-5": { in: 1.00, out: 2.70, cached: 0.10 },
+  "stepfun-5-uncensored": { in: 1.00, out: 2.70, cached: 0.10 },
+  "minimax-m3.1-flash": { in: 0.15, out: 0.60, cached: 0.015 },
+  "amazon-ergo": { in: 1.00, out: 3.00, cached: 0.03 },
+  "glm-5.2": { in: 1.40, out: 4.40, cached: 0.26 },
+  "qwen-3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
+  "qwen-3.8-27b-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
+  "qwen-4-35b-a3b": { in: 0.06, out: 0.36, cached: 0.003 },
+  "gemma-4-26b-a4b": { in: 0.09, out: 0.30, cached: 0.05 },
+  "mistral-small-3.1-24b": { in: 0.351, out: 0.555, cached: 0 },
+  "gpt-5.6-luna": { in: 0.20, out: 1.20, cached: 0.02 },
+  "gpt-5.6-terra": { in: 2.00, out: 12.00, cached: 0.20 },
+  "gpt-6-luna": { in: 0.10, out: 0.50, cached: 0.01 },
+  "inkling-2-small": { in: 0.15, out: 0.50, cached: 0.03 },
   "qwen3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
+  "kimi-k3": { in: 3.00, out: 15.00, cached: 0.30 },
+  "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
+  "qwen3-embedding-8b": { in: 0.07, out: 0, cached: 0 },
+  "qwen3-reranker-8b": { in: 0.10, out: 0, cached: 0 },
+  "dots-ocr": { in: 0, out: 0, cached: 0 },
+  "flux-1-dev": { in: 0, out: 0, cached: 0 },
+  "qwen-image-2512": { in: 0, out: 0, cached: 0 },
+  "qwen3-tts-1.7b": { in: 0, out: 0, cached: 0 },
+  "voxtral-small-24b": { in: 0.10, out: 0.30, cached: 0.01 },
+  // Older retired entries, kept so usage-log rows still get a cost.
   "sonnet-5.5": { in: 2.00, out: 10.00, cached: 0.10 },
-  "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
   "deepseek-v4.1-flash-1017": { in: 0.15, out: 0.60, cached: 0.003 },
   "deepseek-v4.1-flash-1": { in: 0.15, out: 0.60, cached: 0.003 },
   "deepseek-v4.1-flash-uncensored": { in: 0.15, out: 0.60, cached: 0.003 },
   "haiku-5.5": { in: 0.10, out: 0.50, cached: 0.01 },
-  "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
   "qwen-3.8-flash-next-uncensored": { in: 0.15, out: 0.47, cached: 0.016 },
-  // Retired 2026-12-04: the gateway no longer lists these.
   "gemini-4-hydrogen": { in: 1.50, out: 7.50, cached: 0.075 },
   "llama-3.3-70b": { in: 0.59, out: 0.79, cached: 0.295 },
   "plamo-2-translate": { in: 0, out: 0, cached: 0 },
-  // Listed by the gateway but not answering right now (502/503/400/timeout).
   "claude-opus-5-5": { in: 0, out: 0, cached: 0 },
   "glm-5.3-flash-uncensored": { in: 0.15, out: 0.50, cached: 0.03 },
-  "hy4-flash": { in: 0, out: 0, cached: 0 },
   "llama-4-17b-16e": { in: 0.59, out: 0.79, cached: 0.295 },
   "muse-spark-1.2": { in: 0, out: 0, cached: 0 },
   "muse-spark-1.3": { in: 0, out: 0, cached: 0 },
@@ -229,6 +221,9 @@ const PRICING = { ...PRICING_DEFAULT, ...parsePricing(process.env.FASFAS_PROXY_P
 // they are not billed here.
 const PRICING_TIERS = {
   "haiku-5.5": { over: 100000, in: 0.5, out: 2.5, cached: 0.05 },
+  // xAI doubles the rates past a 200K-token prompt (models.dev).
+  "grok-4.5": { over: 200000, in: 4, out: 12, cached: 0.6 },
+  "grok-4.7": { over: 200000, in: 4, out: 12, cached: 1.0 },
 };
 
 function recordCost(r) {
@@ -1137,7 +1132,7 @@ const VISION_MODEL_DEFAULT = "glm-5.3-flash";
 // default. Captioning throws the pixels away, which breaks anything that needs
 // the actual image. List a model here only if it really cannot see.
 // A rejected image request still falls back to captions automatically.
-const VISION_TARGETS_DEFAULT = "glm-5.2";
+const VISION_TARGETS_DEFAULT = "";
 const VISION_PROMPT_DEFAULT =
   "Describe this image in full detail for a text-only assistant that cannot see it. " +
   "Transcribe all text, code, UI labels, error messages, tables and diagrams exactly. " +
@@ -1524,7 +1519,7 @@ async function probeDownModels() {
   if (!auth) return;
   const models = DOWN_PROBE_MODELS
     ? DOWN_PROBE_MODELS.split(",").map((s) => s.trim()).filter(Boolean)
-    : [...CONTEXT_WINDOWS.keys()];
+    : Object.keys(CONTEXT_WINDOWS);
   for (const model of models) {
     if (model === DOWN_FALLBACK) continue;
     const r = await pingModelQuiet(model);
@@ -2393,33 +2388,29 @@ function applyStyleOverride(body) {
   return out;
 }
 
-// Context windows as the gateway reports them (/v1/models max_model_len).
-  // Used only to decide when a compaction request is too big to send whole.
-  const CONTEXT_WINDOWS = {
-  "stepfun-5": 1048576,
-  "stepfun-5-uncensored": 1048576,
-  "minimax-m3.1-flash": 262144,
-  "glm-5.3-flash": 1048576,
-  "glm-5.3": 1048576,
-  "glm-5.2": 1048576,
-  "gemini-3.5-flash-lite": 1048576,
-  "amazon-ergo": 1048576,
+// Context windows as the gateway reports them (/v1/models max_model_len) and
+// as the gateway dashboard lists them, 2026-12-24: the two agree for every live
+// id. Used only to decide when a compaction request is too big to send whole.
+const CONTEXT_WINDOWS = {
+  "deepseek-v4-flash-0731": 1048576,
   // The gateway's max_model_len says 200000 but its own 4xx at 1M tokens says
   // the real limit is 1048576 (probed 2026-12-04, 535k tokens accepted).
   "deepseek-v4.1-flash": 1048576,
-  "kimi-k3": 1048576,
-  "kimi-k3.1-pro": 1048576,
-  "qwen-3.8-27b": 256144,
-  "qwen-3.8-27b-uncensored": 1048576,
-  "qwen-4-35b-a3b": 1048576,
-  "gemma-4-26b-a4b": 256144,
-  "mistral-small-3.1-24b": 128000,
-  "mimo-v2.6-flash": 200000,
-  "gpt-5.6-luna": 272000,
-  "gpt-5.6-terra": 272000,
-  "gpt-6-luna": 272000,
-  "grok-4.7": 500000,
-  "inkling-2-small": 128000,
+  "deepseek-v4.1-flash-1214": 1000000,
+  "gemini-3.5-flash-lite": 1000000,
+  "glm-4.6v-flash": 131072,
+  "glm-4.7-flash-abliterated": 200000,
+  "glm-5.3-flash": 1000000,
+  "glm-5.3": 1048576,
+  "gpt-2-astra": 1024,
+  "grok-4.5": 262144,
+  "grok-4.7": 262144,
+  "hy4-flash": 1000000,
+  "mimo-v2.6-flash": 1048576,
+  "minimax-m4": 1000000,
+  "muse-ember-1.1": 131072,
+  "nemotron-3.5-super-vl-120b": 131072,
+  "qwen3.8-max": 781440,
 };
 
 // Windows verified by probing the gateway itself, not read off its own report:
