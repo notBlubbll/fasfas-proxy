@@ -30,6 +30,8 @@
 
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { Transform } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 import fs from "node:fs";
@@ -2195,6 +2197,96 @@ async function handle(req, res) {
   }
 }
 
+// Some gateways drop the final frame on a long turn (finish_reason, or [DONE]
+// without a finish_reason); OpenCode then fails the turn with "stream ended
+// without finish_reason". This event-level transform fills in the missing
+// framing (finish_reason before [DONE], or finish_reason + [DONE] at EOF) and
+// passes every real event through untouched.
+function sseFinishRepairer() {
+  let pending = "";
+  let sawFinish = false;
+  let sawDone = false;
+  let activity = false;
+  let sawError = false;
+  const syntheticFinish = 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n';
+  const doneFrame = "data: [DONE]\n\n";
+  const inspect = (raw) => {
+    let done = false, finish = false, hasActivity = false, hasError = false;
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.startsWith("data:")) continue;
+      const d = line.slice(5).trim();
+      if (!d) continue;
+      if (d === "[DONE]") { done = true; continue; }
+      try {
+        const j = JSON.parse(d);
+        if (j && j.error) hasError = true;
+        const c = Array.isArray(j?.choices) ? j.choices[0] : null;
+        if (c && c.finish_reason !== undefined && c.finish_reason !== null) finish = true;
+        const delta = c?.delta;
+        if (delta && typeof delta === "object" && (delta.content || delta.reasoning || delta.reasoning_content || (Array.isArray(delta.tool_calls) && delta.tool_calls.length) || delta.role)) hasActivity = true;
+      } catch {
+        if (/"finish_reason"\s*:\s*"(?!null)/.test(d)) finish = true;
+      }
+    }
+    return { done, finish, hasActivity, hasError };
+  };
+  const handleEvent = (raw) => {
+    const info = inspect(raw);
+    if (info.hasError) { sawError = true; return raw; }
+    if (info.hasActivity) activity = true;
+    if (info.done) {
+      let out = "";
+      if (!sawFinish && activity && !sawError) { out += syntheticFinish; sawFinish = true; }
+      sawDone = true;
+      return out + raw;
+    }
+    if (info.finish) sawFinish = true;
+    return raw;
+  };
+  return {
+    push(text) {
+      pending += text;
+      let out = "";
+      for (;;) {
+        const m = /\r?\n\r?\n/.exec(pending);
+        if (!m) break;
+        const end = m.index + m[0].length;
+        const raw = pending.slice(0, end);
+        pending = pending.slice(end);
+        out += handleEvent(raw);
+      }
+      return out;
+    },
+    end() {
+      let out = "";
+      if (pending) { out += handleEvent(pending); pending = ""; }
+      if (!sawError && activity) {
+        if (!sawFinish) { out += syntheticFinish; sawFinish = true; }
+        if (!sawDone) { out += doneFrame; sawDone = true; }
+      }
+      return out;
+    },
+  };
+}
+
+function createSseFinishRepair() {
+  const decoder = new StringDecoder("utf8");
+  const rep = sseFinishRepairer();
+  return new Transform({
+    transform(chunk, _enc, cb) {
+      const out = rep.push(decoder.write(chunk));
+      if (out) this.push(out);
+      cb();
+    },
+    flush(cb) {
+      let out = rep.push(decoder.end());
+      out += rep.end();
+      if (out) this.push(out);
+      cb();
+    },
+  });
+}
+
 // One upstream attempt. Resolves {done:true} when the client has been answered,
 // or {retry:true,status,headers,text} when the 429 should be absorbed.
 function forward(req, res, url, body, model, isChat, opts = {}) {
@@ -2311,6 +2403,7 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
       // chunk and check before anything reaches the client, so the turn can be
       // retried instead of failing with "Provider returned error".
       const sse = status === 200 && String(hdrs["content-type"] || "").includes("event-stream");
+      const sseRepair = sse && isChat ? createSseFinishRepair() : null;
       let held = null; // first chunk, kept until we know it is not an error
       let holdDone = false; // held chunk released to the client (or consumed)
 
@@ -2318,6 +2411,13 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
         if (holdDone || held === null) return;
         holdDone = true;
         res.writeHead(status, hdrs);
+        if (sseRepair) {
+          sseRepair.pipe(res);
+          sseRepair.write(held);
+          held = null;
+          upRes.pipe(sseRepair); // only the remaining chunks are piped
+          return;
+        }
         res.write(held);
         held = null;
         upRes.pipe(res); // only the remaining chunks are piped
@@ -2367,27 +2467,12 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
       }
 
       log(`res ${status} model=${model || "-"} ct=${hdrs["content-type"] || "-"}`);
-      let sawFinish = false;
       if (sse) {
-        // SSE: release held first chunk at end if the error check never ran
-        upRes.on("data", (c) => {
-          // Some gateways drop the final frame on a long turn; the client then
-          // fails with "stream ended without finish_reason". Watch for the marker
-          // and supply one ourselves when it is missing.
-          if (/"finish_reason"\s*:\s*"(?:stop|length|tool_calls|content_filter|end_turn|max_tokens|function_call|tool_use)"/.test(c.toString("utf8"))) sawFinish = true;
-        });
+        // The finish_reason / [DONE] repair happens inside sseRepair so a marker
+        // split across chunks or a [DONE] without finish_reason still ends the
+        // turn cleanly for the client.
         upRes.on("end", () => {
           releaseHeld();
-          // A stream that produced content but no finish_reason: give the client
-          // one, so it accepts the turn instead of failing it.
-          if (!sawFinish && holdDone && !res.writableEnded && !/\[DONE\]/.test(tail)) {
-            if (/"content"\s*:/.test(tail) || /"delta"\s*:/.test(tail)) {
-              log(`stream ended without finish_reason for ${model}; supplying one`);
-              try {
-                res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
-              } catch {}
-            }
-          }
           finish({ done: true, status, bytes: respBytes, tail, timing: timing2() });
         });
         upRes.on("error", () => { try { res.end(); } catch {} finish({ done: true, status, bytes: respBytes, tail, timing: timing2() }); });

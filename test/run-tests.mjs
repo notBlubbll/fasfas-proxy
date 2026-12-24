@@ -111,6 +111,24 @@ const mock = createServer((req, res) => {
       return res.end();
     }
 
+    if (req.url === "/v1/chat/completions" && body.model === "mock-nofinish-done") {
+      // [DONE] without a finish_reason: the proxy must insert one before [DONE].
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"an answer"}}]}\n\n`);
+      res.write("data: [DONE]\n\n");
+      return res.end();
+    }
+
+    if (req.url === "/v1/chat/completions" && body.model === "mock-split-finish") {
+      // The finish_reason marker is split across chunks; it must still count as
+      // the real finish so no duplicate synthetic one is added.
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"split"}}]}\n\n`);
+      res.write('data: {"choices":[{"index":0,"delta":{},"finish_reas');
+      setTimeout(() => { res.write('on":"stop"}]}\n\ndata: [DONE]\n\n'); res.end(); }, 20);
+      return;
+    }
+
     if (req.url === "/v1/chat/completions" && body.model === "mock-502down") {
       // Always down: the prober marks it, so a request for it never reaches
       // the upstream at all. Probes are recognised by their fixed prompt so
@@ -365,6 +383,24 @@ log("\na stream without finish_reason gets one from the proxy");
   ok("client sees 200", r.status === 200, `status ${r.status}`);
   ok("content came through", text.includes("an answer"), text.slice(0, 120));
   ok("a finish_reason was supplied", /"finish_reason"\s*:\s*"stop"/.test(text), text.slice(-160));
+}
+
+log("\na stream ending with [DONE] but no finish_reason gets one before [DONE]");
+{
+  const r = await chat("mock-nofinish-done", { stream: true });
+  const text = await r.text();
+  ok("done-only stream: 200", r.status === 200, `status ${r.status}`);
+  const finIdx = text.indexOf('"finish_reason"');
+  const doneIdx = text.indexOf("[DONE]");
+  ok("done-only stream: finish_reason inserted before [DONE]", finIdx > 0 && doneIdx > finIdx, text.slice(-200));
+}
+
+log("\na finish_reason split across chunks is still seen");
+{
+  const r = await chat("mock-split-finish", { stream: true });
+  const text = await r.text();
+  ok("split finish stream: 200", r.status === 200, `status ${r.status}`);
+  ok("split finish stream: no duplicate synthetic finish_reason", (text.match(/"finish_reason"/g) || []).length === 1, text);
 }
 
 log("\nvision handoff (text-only target)");
