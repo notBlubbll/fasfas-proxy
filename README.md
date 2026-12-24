@@ -157,10 +157,10 @@ Copy the plugin into the global plugin directory:
 cp -r fasfas-proxy ~/.config/opencode/plugins/fasfas-proxy
 ```
 
-One plugin dir carries both parts: `index.js` (the proxy) and
-`gui-experimental.cjs` (the desktop panel) sit side by side, so a single
-directory covers server and panel — the same merged layout prism adopted when it
-dropped its split `prism-proxy` + `desktop-usage-panel` setup.
+One plugin dir carries both parts: `index.js` (the proxy) and `gui/`
+(the Desktop panel, plugin.toml format) sit side by side with `package.json`,
+which points `./gui-experimental` at `./gui/plugin.toml` - the same layout
+prism-proxy uses. A single directory covers server and panel.
 
 OpenCode discovers plugins there on start — no config entry required. Then point
 the provider at the proxy. A complete provider block with all the models,
@@ -450,29 +450,34 @@ observations can describe; re-running replaces the previous seeds.
 
 ## Desktop sidebar panel
 
-`gui-experimental.cjs` (in the same plugin dir as `index.js`) adds a **Fasfas
-usage** tab to the session side region:
+`gui/` is the Desktop GUI part in the `plugin.toml` format (contract 1.15),
+the same framework prism-proxy uses. `package.json` points
+`./gui-experimental` at `./gui/plugin.toml`; `gui/init.js` is the window half
+and registers **Fasfas** as a side panel (plus the command `Fasfas: Show usage`),
+and `gui/panel.js` composes the tab from `ui.*` nodes like OpenCode's own
+Context page:
 
-- summary cards for requests, input, output and cost;
-- one row per model — requests, in, out, reasoning, cached, tok/s, latency, cost;
-- a totals row with the same padding as the model rows;
-- a `24u | 24h | 7d | 30d | all` switch (default `24u`, since 00:00 UTC), a **↻** refresh button and 5s auto-refresh;
-- a composer pill while the routed session is working:
-  `Working (12s · retrying 2 · HTTP 502)`, the retry part appearing only when the
-  proxy is re-sending a request. This replaces a standalone working-timer plugin —
-  install one or the other, never both, or you get two pills;
-- opens from the side region's **+** menu or the command palette.
+- header: tokens, requests and cache hit for the selected window, with a
+  `Today | 24h | 7d | 30d | All` switch;
+- a share rail and a treemap of tokens by model;
+- an "Over time" strip (Requests / Tokens / Cost) binned from the proxy's
+  usage log;
+- "Models" rows with an expandable detail (requests, cost, average, input /
+  cached / uncached / output / reasoning, decode speed, first token) and a
+  "Switch this session to ..." action;
+- "Limits" rows with the busiest model's live request and token windows.
 
-Two reliability notes, adopted from prism's split-layout fix series: the panel
-keeps polling while a tab is hidden (it used to permanently freeze after 15s
-away), and the last fetched usage/keys/sessions are cached at module scope, so
-switching sessions renders the last known data immediately instead of sitting
-empty for a refresh interval.
+Data comes over the server RPC `fasfas.panel` (`usage`, `status`, `series`),
+registered by `index.js` through `ctx.rpc.register`, so the tab never fetches
+`127.0.0.1` directly. The proxy copy that binds the port publishes its
+reporters on `globalThis.__fasfasReporters`; every later plugin reload's RPC
+registration delegates to those, so the panel keeps seeing live state after a
+reload.
 
-It is an experimental GUI plugin (`gui-experimental.cjs`), prebuilt as CommonJS
-with no build step, so it is copied rather than compiled. The desktop reads the
-bundle when a window starts — restart the window after copying. Options when the
-plugin is listed in `opencode.jsonc`: `refreshMs` (min 1000) and `usageEndpoint`.
+`gui/` files are plain CommonJS modules (ES2021, no build step), loaded by
+Desktop as they are. The legacy `gui-experimental.cjs` bundle stays in the
+plugin dir for reference only; OpenCode Desktop no longer loads `.cjs` GUI
+bundles.
 
 ## Verified against the live gateway
 
@@ -509,11 +514,12 @@ detection/defer/fallback, and `/usage` accounting with pricing.
 - Request bodies are buffered so retries can replay them and compaction can
   inspect the finish reason before forwarding.
 - Process-level crash guards keep a plugin rejection from taking down the server.
-- One plugin dir (`plugins/fasfas-proxy/`) holds `index.js` and the GUI bundle;
-  the state files (`keys.json`, `.fasfas-usage.json(l)`, log) live next to them,
-  so moving to the merged layout keeps the key pool and usage history where they
-  were. The obsolete `plugins/fasfas-usage/` dir is removed by
-  `scripts\deploy.ps1`; the desktop picks the bundle up on its next start.
+- One plugin dir (`plugins/fasfas-proxy/`) holds `index.js`, `package.json` and
+  the `gui/` folder; the state files (`keys.json`, `.fasfas-usage.json(l)`, log)
+  live next to them. `scripts\deploy.ps1` copies the proxy, `package.json` and
+  `gui/` into the plugin dir and hot-reloads the HTTP server; a plugin code
+  change that adds RPC methods needs `opencode service restart` so the host
+  calls `setup(ctx)` again.
 
 ## Not implemented yet
 

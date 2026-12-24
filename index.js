@@ -503,6 +503,132 @@ function usageReport() {
   return out;
 }
 
+// Time-binned usage for one named window, for the Desktop tab's "Over time"
+// strip. Same window starts and skips as usageReport(), so the bins add up to
+// that window's totals. A bin names its token-dominant model. Unknown window
+// names return null instead of throwing.
+function seriesReport(windowName = "24h", binCount = 36) {
+  const now = Date.now();
+  const d = new Date(now);
+  const starts = {
+    "24u": Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+    "24h": now - 24 * 60 * 60 * 1000,
+    "7d": now - 7 * 24 * 60 * 60 * 1000,
+    "30d": now - 30 * 24 * 60 * 60 * 1000,
+  };
+  const since = Object.prototype.hasOwnProperty.call(starts, windowName) ? starts[windowName] : undefined;
+  if (since === undefined) return null;
+  const bins = Math.max(1, Math.min(120, Math.round(Number(binCount) || 36)));
+  const binMs = Math.max(1, now - since) / bins;
+  const out = { window: windowName, from: since, to: now, binMs, bins: [] };
+  for (let i = 0; i < bins; i++) {
+    out.bins.push({ start: since + i * binMs, end: since + (i + 1) * binMs, requests: 0, tokens: 0, cost: 0, model: null });
+  }
+  const byModel = new Array(bins);
+  for (const r of usage.records) {
+    if (r.t < since || r.t > now) continue;
+    if (RETIRED_PRICING[r.m]) continue;
+    const bi = Math.min(bins - 1, Math.floor((r.t - since) / binMs));
+    const b = out.bins[bi];
+    const tokens = (r.i || 0) + (r.o || 0);
+    b.requests += r.n || 1;
+    b.tokens += tokens;
+    b.cost += recordCost(r);
+    const models = (byModel[bi] ||= {});
+    models[r.m] = (models[r.m] || 0) + tokens;
+  }
+  out.bins.forEach((b, i) => {
+    b.cost = +b.cost.toFixed(6);
+    let best = null;
+    let bestTokens = -1;
+    for (const [m, tokens] of Object.entries(byModel[i] || {})) {
+      if (tokens > bestTokens) { bestTokens = tokens; best = m; }
+    }
+    b.model = best;
+  });
+  return out;
+}
+
+// Live status, shared by GET /status and the Desktop tab's status RPC.
+function statusReport(now = Date.now()) {
+  // Each key slot has its own windows at the gateway's real per-key cap. The
+  // account total is that cap times the number of keys: usage is summed across
+  // slots, the cap is not. One key reports 6, two keys report 12.
+  const accountKeys = Math.max(1, keyPool.length);
+  const models = {};
+  for (const lim of limiters.values()) {
+    const snap = lim.snapshot(now);
+    const cur = models[lim.model];
+    if (!cur) { models[lim.model] = { ...snap }; continue; }
+    cur.used += snap.used;
+    cur.tokensUsed += snap.tokensUsed;
+    cur.total += snap.total;
+    cur.throttled += snap.throttled;
+    cur.retries += snap.retries;
+    cur.shed += snap.shed;
+    cur.blockedMs = Math.max(cur.blockedMs, snap.blockedMs);
+  }
+  for (const [name, m] of Object.entries(models)) {
+    const cfg = LIMITS.get(name) || LIMIT_FALLBACK;
+    const tok = TOKEN_LIMITS.get(name) || TOKEN_FALLBACK;
+    m.max = cfg ? cfg.max * accountKeys : 0;
+    m.tokenMax = tok ? tok.max * accountKeys : 0;
+  }
+  return {
+    proxy: "fasfas-proxy",
+    instance: INSTANCE_ID,
+    upstream: UPSTREAM.href,
+    uptimeMs: now - PROXY_STATE.started,
+    active: PROXY_STATE.active,
+    queued: PROXY_STATE.queued,
+    requests: PROXY_STATE.requests,
+    retries429: PROXY_STATE.retries,
+    vision: {
+      enabled: VISION_ENABLED,
+      model: VISION_MODEL,
+      targets: VISION_TARGETS,
+      cachedCaptions: visionCache.size,
+    },
+    overflow: {
+      rules: Object.fromEntries([...OVERFLOW].map(([k, v]) => [k, `${v.to}:${v.maxWaitMs / 1000}s`])),
+      spills: Object.fromEntries(overflowStats),
+      // target -> spills in the last minute (count), how many are still running
+      // (inFlight) and which models they came from
+      active: overflowReport(now),
+    },
+    sessions: sessionRetryReport(now),
+    retries5xx: PROXY_STATE.retries5xx || 0,
+    compaction: {
+      enabled: COMPACTION_ENABLED,
+      handoffModel: COMPACTION_MODEL,
+      minPromptChars: COMPACTION_MIN_CHARS,
+      handoffs: PROXY_STATE.compactionHandoffs || 0,
+    },
+    gatewayConfig,
+    down: { fallback: DOWN_FALLBACK || null, models: downReport() },
+    keys: accountKeys,
+    // Account totals: the per-key caps times the configured key count.
+    // Every known model, so a model covered only by the `*` fallback still shows
+    // its cap in the panel instead of a bare row.
+    limits: Object.fromEntries(
+      [...new Set([...Object.keys(CONTEXT_WINDOWS), ...LIMITS.keys()])]
+        .filter((k) => k !== "*")
+        .flatMap((k) => {
+          const v = LIMITS.get(k) || LIMIT_FALLBACK;
+          return v ? [[k, `${v.max * accountKeys}/${v.windowMs / 1000}s`]] : [];
+        })),
+    tokenLimits: Object.fromEntries(
+      [...new Set([...Object.keys(CONTEXT_WINDOWS), ...TOKEN_LIMITS.keys()])]
+        .filter((k) => k !== "*")
+        .flatMap((k) => {
+          const v = TOKEN_LIMITS.get(k) || TOKEN_FALLBACK;
+          return v ? [[k, `${v.max * accountKeys}/${v.windowMs / 1000}s`]] : [];
+        })),
+    models,
+    updated: now,
+  };
+}
+
 const LOG_FILE = path.join(HOME_DIR, ".fasfas-proxy.log");
 const USAGE_FILE = path.join(HOME_DIR, ".fasfas-usage.json");
 const USAGE_LOG = path.join(HOME_DIR, ".fasfas-usage.jsonl");
@@ -1779,83 +1905,8 @@ async function handle(req, res) {
       { "cache-control": "no-store", "access-control-allow-origin": "*" });
   }
   if (req.method === "GET" && url.pathname === "/status") {
-    const now = Date.now();
-    // Each key slot has its own windows at the gateway's real per-key cap. The
-    // account total is that cap times the number of keys: usage is summed across
-    // slots, the cap is not. One key reports 6, two keys report 12.
-    const accountKeys = Math.max(1, keyPool.length);
-    const models = {};
-    for (const lim of limiters.values()) {
-      const snap = lim.snapshot(now);
-      const cur = models[lim.model];
-      if (!cur) { models[lim.model] = { ...snap }; continue; }
-      cur.used += snap.used;
-      cur.tokensUsed += snap.tokensUsed;
-      cur.total += snap.total;
-      cur.throttled += snap.throttled;
-      cur.retries += snap.retries;
-      cur.shed += snap.shed;
-      cur.blockedMs = Math.max(cur.blockedMs, snap.blockedMs);
-    }
-    for (const [name, m] of Object.entries(models)) {
-      const cfg = LIMITS.get(name) || LIMIT_FALLBACK;
-      const tok = TOKEN_LIMITS.get(name) || TOKEN_FALLBACK;
-      m.max = cfg ? cfg.max * accountKeys : 0;
-      m.tokenMax = tok ? tok.max * accountKeys : 0;
-    }
-    return send(res, 200, "application/json", JSON.stringify({
-      proxy: "fasfas-proxy",
-      instance: INSTANCE_ID,
-      upstream: UPSTREAM.href,
-      uptimeMs: now - PROXY_STATE.started,
-      active: PROXY_STATE.active,
-      queued: PROXY_STATE.queued,
-      requests: PROXY_STATE.requests,
-      retries429: PROXY_STATE.retries,
-      vision: {
-        enabled: VISION_ENABLED,
-        model: VISION_MODEL,
-        targets: VISION_TARGETS,
-        cachedCaptions: visionCache.size,
-      },
-      overflow: {
-        rules: Object.fromEntries([...OVERFLOW].map(([k, v]) => [k, `${v.to}:${v.maxWaitMs / 1000}s`])),
-        spills: Object.fromEntries(overflowStats),
-        // target -> spills in the last minute (count), how many are still running
-        // (inFlight) and which models they came from
-        active: overflowReport(now),
-      },
-      sessions: sessionRetryReport(now),
-      retries5xx: PROXY_STATE.retries5xx || 0,
-      compaction: {
-        enabled: COMPACTION_ENABLED,
-        handoffModel: COMPACTION_MODEL,
-        minPromptChars: COMPACTION_MIN_CHARS,
-        handoffs: PROXY_STATE.compactionHandoffs || 0,
-      },
-      gatewayConfig,
-      down: { fallback: DOWN_FALLBACK || null, models: downReport() },
-      keys: accountKeys,
-      // Account totals: the per-key caps times the configured key count.
-      // Every known model, so a model covered only by the `*` fallback still shows
-      // its cap in the panel instead of a bare row.
-      limits: Object.fromEntries(
-        [...new Set([...Object.keys(CONTEXT_WINDOWS), ...LIMITS.keys()])]
-          .filter((k) => k !== "*")
-          .flatMap((k) => {
-            const v = LIMITS.get(k) || LIMIT_FALLBACK;
-            return v ? [[k, `${v.max * accountKeys}/${v.windowMs / 1000}s`]] : [];
-          })),
-      tokenLimits: Object.fromEntries(
-        [...new Set([...Object.keys(CONTEXT_WINDOWS), ...TOKEN_LIMITS.keys()])]
-          .filter((k) => k !== "*")
-          .flatMap((k) => {
-            const v = TOKEN_LIMITS.get(k) || TOKEN_FALLBACK;
-            return v ? [[k, `${v.max * accountKeys}/${v.windowMs / 1000}s`]] : [];
-          })),
-      models,
-      updated: now,
-    }, null, 2) + "\n", { "cache-control": "no-store", "access-control-allow-origin": "*" });
+    return send(res, 200, "application/json", JSON.stringify(statusReport(), null, 2) + "\n",
+      { "cache-control": "no-store", "access-control-allow-origin": "*" });
   }
 
   let body = await readBody(req);
@@ -2668,7 +2719,7 @@ async function startServer(port, mode) {
   const existing = globalThis.__fasfasProxyServer;
   if (existing && existing.listening && existing.__fasfasPort === port) {
     log(`reusing the running instance on port ${port} (a reload does not restart it)`);
-    return;
+    return false;
   }
   // Only the copy that will serve loads the state files. A duplicate copy stops
   // above and never reads or writes them.
@@ -2734,6 +2785,7 @@ async function startServer(port, mode) {
       try { log(`swallowed uncaughtException: ${(err && (err.stack || err.message)) || err}`); } catch {}
     });
   }
+  return true;
 }
 
 // Swap in new code without restarting the OpenCode service. The new index.js is
@@ -2793,19 +2845,62 @@ async function hotReload() {
   // first try. If it still races, the bind retry (every 5s) picks it up.
   await new Promise((r) => setTimeout(r, 300));
   try {
+    globalThis.__fasfasHotReloadServerOnly = true;
     await mod.default.setup({});
   } catch (e) {
     log(`hot reload: the new copy failed to start: ${e?.stack || e}`);
     return false;
+  } finally {
+    globalThis.__fasfasHotReloadServerOnly = false;
   }
   return true;
 }
 
+// ---- desktop panel RPC ------------------------------------------------------
+// The Desktop tab (gui/) reads the same reports as the HTTP routes over the
+// server RPC instead of a loopback fetch, so it keeps working wherever the
+// server runs. Registered on every plugin load; the handler closures must read
+// the LIVE instance's state, so the copy that binds the port publishes its
+// reporters on globalThis and later reloads' registrations delegate to those.
+const obj = { type: "object", additionalProperties: true };
+
+export const FasfasRpc = {
+  id: "fasfas.panel",
+  events: {},
+  methods: {
+    usage: { input: obj, output: obj },
+    status: { input: obj, output: obj },
+    series: { input: obj, output: obj },
+  },
+};
+
 export default {
   id: "fasfas-proxy",
   async setup(ctx) {
-    startServer(Number(process.env.FASFAS_PROXY_PORT) || PORT_DEFAULT, "plugin")
-      .catch((e) => log(`startServer failed: ${e?.stack || e}`));
+    const port = Number(process.env.FASFAS_PROXY_PORT) || PORT_DEFAULT;
+    const started = await startServer(port, "plugin")
+      .catch((e) => { log(`startServer failed: ${e?.stack || e}`); return false; });
+    // The copy that actually bound the port owns the live state; publish its
+    // reporters so the RPC handlers (registered now and on every later reload)
+    // always read the serving instance, never a reload's disconnected copy.
+    if (started) globalThis.__fasfasReporters = { usageReport, statusReport, seriesReport };
+    const reporters = globalThis.__fasfasReporters;
+    // OpenCode's RPC output validator rejects `undefined` values inside nested
+    // objects (rpc.invalid_output), unlike JSON.stringify over HTTP, so round-trip.
+    const jsonSafe = (value) => JSON.parse(JSON.stringify(value));
+    try {
+      if (ctx?.rpc?.register && reporters) {
+        await ctx.rpc.register(FasfasRpc, {
+          // The dispatcher always awaits the handler's return value, so async is not optional.
+          usage: async () => jsonSafe(reporters.usageReport()),
+          status: async () => jsonSafe(reporters.statusReport()),
+          series: async (input) => jsonSafe(reporters.seriesReport(input?.window, input?.bins)),
+        });
+      }
+    } catch (e) {
+      log(`could not register the RPC surface: ${e?.stack || e}`);
+    }
+    return () => {};
   },
 };
 

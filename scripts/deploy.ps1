@@ -30,9 +30,16 @@ $proxyDir = Join-Path $PluginDir "fasfas-proxy"
 New-Item -ItemType Directory -Force -Path $proxyDir | Out-Null
 Copy-Item "$repo\index.js" (Join-Path $proxyDir "index.js") -Force
 Copy-Item "$repo\gui-experimental.cjs" $proxyDir -Force
+# package.json points Desktop at gui/plugin.toml (the plugin.toml format the
+# Desktop app loads as the package's ./gui-experimental part).
+Copy-Item "$repo\package.json" $proxyDir -Force
+# GUI part: plain CommonJS modules beside plugin.toml.
+$guiDst = Join-Path $proxyDir "gui"
+if (Test-Path $guiDst) { Remove-Item $guiDst -Recurse -Force }
+Copy-Item "$repo\gui" $guiDst -Recurse -Force
 # One plugin dir for both parts; the split fasfas-usage dir is obsolete.
 Remove-Item (Join-Path $PluginDir "fasfas-usage") -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host "copied proxy and panel into $proxyDir"
+Write-Host "copied proxy, panel and gui/ into $proxyDir"
 
 try {
   $before = (Invoke-RestMethod -Uri "$Url/status" -TimeoutSec 5).instance

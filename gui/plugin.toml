@@ -1,0 +1,7 @@
+id = "fasfas"
+name = "Fasfas"
+version = "1.0.0"
+contract = "1.15"
+description = "Fasfas proxy usage: tokens by model, spend over time, and limits"
+entry = "init.js"
+capabilities = ["server-rpc"]

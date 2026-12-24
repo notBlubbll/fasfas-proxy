@@ -1,0 +1,25 @@
+{
+  "name": "fasfas-proxy",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Fasfas in OpenCode: an OpenAI-compatible gateway proxy with a per-model limiter and key pool, plus a Desktop usage panel — one install.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./server": "./index.js",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "index.js",
+    "gui",
+    "gui-experimental.cjs",
+    "opencode.fasfas.json",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node index.js",
+    "test": "node test/run-tests.mjs"
+  },
+  "license": "MIT"
+}
