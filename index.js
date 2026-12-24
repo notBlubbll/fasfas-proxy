@@ -2884,17 +2884,21 @@ export default {
     // reporters so the RPC handlers (registered now and on every later reload)
     // always read the serving instance, never a reload's disconnected copy.
     if (started) globalThis.__fasfasReporters = { usageReport, statusReport, seriesReport };
-    const reporters = globalThis.__fasfasReporters;
     // OpenCode's RPC output validator rejects `undefined` values inside nested
     // objects (rpc.invalid_output), unlike JSON.stringify over HTTP, so round-trip.
     const jsonSafe = (value) => JSON.parse(JSON.stringify(value));
     try {
-      if (ctx?.rpc?.register && reporters) {
+      if (ctx?.rpc?.register && globalThis.__fasfasReporters) {
         await ctx.rpc.register(FasfasRpc, {
           // The dispatcher always awaits the handler's return value, so async is not optional.
-          usage: async () => jsonSafe(reporters.usageReport()),
-          status: async () => jsonSafe(reporters.statusReport()),
-          series: async (input) => jsonSafe(reporters.seriesReport(input?.window, input?.bins)),
+          // Read globalThis.__fasfasReporters at CALL time: a hot reload replaces it
+          // with the new live instance's closures, and these handlers outlive it.
+          usage: async () => jsonSafe(globalThis.__fasfasReporters.usageReport()),
+          status: async () => jsonSafe(globalThis.__fasfasReporters.statusReport()),
+          series: async (input) => {
+            const report = globalThis.__fasfasReporters.seriesReport(input?.window, input?.bins);
+            return report ? jsonSafe(report) : {};
+          },
         });
       }
     } catch (e) {
